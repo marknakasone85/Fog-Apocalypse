@@ -261,6 +261,8 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 	var ins: bool = me.inside()
 	var h: float = s["hour"]
 	var safe: bool = v["has"] and v["on"]
+	if Net.silence() > 3.0:          # a friend: the Wi-Fi has gone quiet, or the host's game has stopped
+		return ["NO WORD FROM THE HOST", "%d seconds. Waiting for the Wi-Fi... (or Esc > Main menu, then Join again)" % int(Net.silence()), Ui.RED]
 	if not ins and not safe:
 		return ["PUT YOUR GAS MASK ON!" if v["has"] else "GET OUT OF THE FOG!", "Press G" if v["has"] else "It's poison. You can make a quick dash, but not for long.", Ui.RED]
 	if s["broken"]:

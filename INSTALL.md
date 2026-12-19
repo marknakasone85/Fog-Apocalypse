@@ -12,6 +12,11 @@ needs installing. Macs, PCs and Linux computers can play together on the same Wi
 3. The first time you open it, macOS blocks it, because it isn't from the App Store:
    - Press **Done**, open **System Settings > Privacy & Security**, scroll down and press **Open Anyway**.
    - On older macOS you can instead right-click the app and choose **Open**.
+4. **To play together, the Mac has to let the game use your Wi-Fi.** The first time you press
+   **Play together on the Wi-Fi**, macOS asks whether Fog Apocalypse may *find devices on your local network*:
+   press **Allow**. If you pressed Don't Allow, or it never asked, switch it on yourself:
+   **System Settings > Privacy & Security > Local Network > Fog Apocalypse**. Without it the other computer's game
+   can show in your list and still never answer when you join. Do this on **every Mac** that plays.
 
 ## On a Windows PC (64-bit Windows 10 or 11)
 
@@ -49,6 +54,18 @@ The green **Code > Download ZIP** button gives you the source code instead, whic
 - Everyone else presses **Play together on the Wi-Fi**. If macOS asks to find devices on your local network, press
   **Allow**. Type the host's join code, then click the game in the list (or type the address shown on the host's screen).
 - **Wi-Fi dropped?** Join again the same way: you get your mask, your pack and your health back.
+- **The game is in the list but joining gets no answer?** One of the two Macs is keeping the game off the Wi-Fi.
+  The game says so when it's your Mac, with a button that opens the setting; if it says there's no answer, look at
+  the host's Mac. On both: **System Settings > Privacy & Security > Local Network**, switch on Fog Apocalypse, then
+  try again (quit and reopen the game if it still won't join).
+- **Switched on and still no answer?** Some versions of macOS 26 have a fault where the switch is on and the game is
+  still kept off the Wi-Fi. Switch Fog Apocalypse **off and on again** in that list, then quit and reopen the game
+  (it may need doing again after the Mac restarts). If that doesn't help, start the game from **Terminal**, which
+  macOS lets through: open Terminal, paste this line and press Return:
+  `/Applications/Fog\ Apocalypse.app/Contents/MacOS/Fog\ Apocalypse`
+- **Dropped out?** The main menu has a **Join ...'s bunker again** button: one click and you're back with your things.
+- **Something else wrong?** **Play together > Show the connection log** opens a file that says what the connection
+  did and when. It stays on your computer and holds no addresses; it's what to send whoever is fixing the game.
 - **Not showing up?** Check that everyone is on the same Wi-Fi (not a guest network), then check
   **System Settings > Privacy & Security > Local Network**: it should be switched on for Fog Apocalypse.
   If the host said **Don't Allow** to incoming connections, change it in
@@ -65,7 +82,8 @@ on a PC or Linux, replace the old folder. Your saved game is kept: it's stored s
 
 - The game only talks to computers on your own network, and only while someone is hosting or looking for a game.
   It sends a player name (it starts as "Survivor"; any nickname is fine, it doesn't need a real name) and nothing
-  else about you or your computer. Nothing else from the network is saved.
+  else about you or your computer. It keeps a connection log on your own computer (who joined and left, by nickname,
+  and when the connection went quiet) and remembers the last game you joined so you can get back in.
 - **Never set up port forwarding** for ports 24690 or 24691 on your router: the game is for the home network only.
-- Anyone on the same Wi-Fi can see a hosted game, but only people you tell the join code can get in. It changes every
-  time you open your bunker.
+- Anyone on the same Wi-Fi can see a hosted game, but only people you tell the join code can get in. It stays the
+  same for an evening (six hours), so friends who drop out can get straight back in, then changes.

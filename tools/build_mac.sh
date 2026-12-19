@@ -55,6 +55,20 @@ if [[ -z "$BIN" || ! -x "$APP/Contents/MacOS/$BIN" ]]; then
   exit 1
 fi
 
+# Its own program ID (Mach-O UUID): every Godot game is the same program file with the same ID, and macOS then gets
+# its Local Network permission wrong (never asks, and blocks the game from the Wi-Fi). See tools/own_uuid.py.
+echo "==> Giving it its own program ID, and signing it again"
+ID="$(defaults read "$APP/Contents/Info.plist" CFBundleIdentifier)"
+VER="$(defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString)"
+PCK="$(shasum -a 256 "$APP/Contents/Resources/"*.pck | head -1 | cut -c1-16)"
+python3 "$PROJECT/tools/own_uuid.py" "$APP/Contents/MacOS/$BIN" "$ID/$VER/$PCK"
+codesign --force --sign - --options runtime --timestamp=none "$APP"
+codesign --verify --deep --strict "$APP"
+if [[ "$(dwarfdump --uuid "$APP/Contents/MacOS/$BIN" | grep -c '4C4C44')" != 0 ]]; then
+  echo "The program still has Godot's own ID." >&2
+  exit 1
+fi
+
 echo "==> Zipping"
 ditto -c -k --keepParent "$APP" "$ZIP"
 

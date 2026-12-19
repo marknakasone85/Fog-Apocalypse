@@ -71,6 +71,7 @@ var _loaded_packs := {}
 var _busy := false
 var _acts: Array = []           # a friend: [number, kind, arg] the host hasn't confirmed yet
 var _act_seq := 0
+var _act_at := {}               # number -> when it was pressed (ms), for the connection log
 var _acts_t := 0.0
 var _acts_done := {}            # the host: friend -> the last number done
 var _told := {}                # "s/0/hour", "c/3/fuel", "v/1/hp" -> what the friends were last told (host)
@@ -210,6 +211,7 @@ func _people_changed() -> void:
 			_merge_vitals(vit[id], _gone[_pids[id]])
 			_gone.erase(_pids[id])
 			back = true
+			Net.note("%s is back: they get their things again." % Net.player_name(id))
 		elif host and _loaded_packs.has(_pids[id]):
 			_merge_vitals(vit[id], _loaded_packs[_pids[id]])
 		elif host and _loaded_packs.has(Net.player_name(id)):      # (saves from before 0.4.1 went by name)
@@ -1468,6 +1470,7 @@ func do(kind: String, arg: Variant = null) -> void:
 	else:
 		_act_seq += 1
 		_acts.append([_act_seq, kind, arg])
+		_act_at[_act_seq] = Time.get_ticks_msec()
 		if _acts.size() > 40:
 			_acts.pop_front()
 		_send_acts()
@@ -1503,6 +1506,10 @@ func _c_acts(run: int, list: Array) -> void:
 func _s_acts(done: int) -> void:
 	if is_inside_tree():
 		while not _acts.is_empty() and _acts[0][0] <= done:
+			var took := (Time.get_ticks_msec() - int(_act_at.get(_acts[0][0], Time.get_ticks_msec()))) / 1000.0
+			if took > 1.0 and _acts[0][1] != "busy":
+				Net.note("A button press (%s) took %.1f s to reach the host." % [_acts[0][1], took])
+			_act_at.erase(_acts[0][0])
 			_acts.pop_front()
 
 
@@ -2405,6 +2412,7 @@ func _c_move(a: PackedFloat32Array) -> void:
 		for v in a:
 			if not is_finite(v):
 				return
+		Net.heard(id)
 		(people_nodes[id] as Player).apply_net(a, 0)
 
 
@@ -2426,6 +2434,7 @@ func _c_drive(a: PackedFloat32Array) -> void:
 func _s_moves(a: PackedFloat32Array, f: PackedFloat32Array, c: PackedFloat32Array) -> void:
 	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
 		return
+	Net.heard(1)
 	for i in range(0, c.size() - 6, 7):
 		var id := int(c[i])
 		if cars.has(id) and not (cars[id] as Car).mine():
@@ -2456,6 +2465,8 @@ func _s_state(s: Dictionary, v: Dictionary) -> void:
 	st = s
 	for id: int in v:
 		vit[id] = v[id]
+	if not _got_state:
+		Net.note("In the game: the host's world has arrived (day %d)." % int(st.get("day", 0)))
 	_got_state = true
 
 
@@ -2567,6 +2578,8 @@ func _welcome(id: int) -> void:
 	if not people_nodes.has(id):
 		return
 	var first := not _ready_peers.has(id)
+	if first:
+		Net.note("%s is in the game: the world has been sent to them." % Net.player_name(id))
 	_ready_peers[id] = true
 	_welcomed[id] = _time
 	_s_lists.rpc_id(id, _lists())

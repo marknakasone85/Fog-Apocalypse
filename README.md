@@ -44,7 +44,8 @@ downloaded.
 
 **Together:** one person picks *Play together on the Wi-Fi > Open my bunker to friends* and reads out the 4-digit **join
 code** on their screen. The others pick *Play together*, type the code and click that bunker in the list. Everybody needs
-the same version. If your Wi-Fi drops, join again: you get your things back.
+the same version. If your Wi-Fi drops, press **Join ...'s bunker again** on the main menu: you get your things back.
+On a Mac, press **Allow** when it asks about your local network (see [INSTALL.md](INSTALL.md) if joining gets no answer).
 
 ## Staying alive
 

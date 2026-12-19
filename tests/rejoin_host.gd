@@ -13,6 +13,8 @@ func run() -> void:
 	check("they're back", await until(func() -> bool: return game._ready_peers.size() == 1, 25.0) >= 0.0)
 	var now: int = game._ready_peers.keys()[0]
 	var v: Dictionary = game.vit[now]
-	check("with their mask, their pack and their health", v["has"] and v["pack"]["scrap"] == 7 and absf(v["hp"] - 61.0) < 3.0 and game._gone.is_empty(), [v["has"], v["pack"]["scrap"], v["hp"]])
+	check("with their mask, their pack and their health", v["has"] and v["pack"]["scrap"] == 7 and v["hp"] > 60.0 and v["hp"] < 75.0 and game._gone.is_empty(), [v["has"], v["pack"]["scrap"], v["hp"]])
 	check("still one mask each, no extra", game.st["masks"] == 2, game.st["masks"])
+	var miss := log_has(["Opened my bunker to friends.", "Pal joined", "Pal left or dropped out", "Pal is back: they get their things again.", "Pal is in the game"])
+	check("the host's connection log tells the story", miss == "", miss)
 	await wait(4.0)

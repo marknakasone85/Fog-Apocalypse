@@ -17,6 +17,7 @@ var _status: Label
 var _list: VBoxContainer
 var _roster: VBoxContainer
 var _page_name := ""
+var _fix: Button          # "open the Mac's Local Network setting", shown while the Mac keeps the game off the Wi-Fi
 
 
 func _ready() -> void:
@@ -90,6 +91,10 @@ func _shot() -> void:
 func _process(delta: float) -> void:
 	if world == null:
 		return
+	if is_instance_valid(_fix):
+		_fix.visible = Net.lan_blocked and OS.get_name() == "macOS" and _page_name in ["together", "lobby"]
+		if _fix.visible and is_instance_valid(_status) and _status.text == "":
+			_status.text = Net.lan_help()
 	_t += delta
 	var dens := world.show_time(18.9, 0, 30.0, 0.0, delta)
 	world.bunker.show_state({"door_open": false, "door_hp": 100.0, "broken": false, "shut": [false, false], "fog": 0.0, "food": 12, "water": 12, "masks": 2,
@@ -123,6 +128,9 @@ func _show(n: String, items: Array, wide := 460.0) -> void:
 		v.add_child(i)
 	_status = Ui.label("", 19, Ui.AMBER, wide)
 	v.add_child(_status)
+	_fix = Ui.button("Open that setting", func() -> void: Net.open_lan_settings(), 300)
+	_fix.visible = false
+	v.add_child(_fix)
 	page.add_child(v)
 	ui.add_child(page)
 
@@ -137,6 +145,13 @@ func show_main() -> void:
 	Net.stop_listening()
 	var items: Array = [Ui.label("Two windows. One door. Don't let the fog in.", 22, Ui.INK), _gap(10)]
 	var save := Profile.read_save()
+	var back := Net.rejoin_info()
+	if not back.is_empty():          # dropped out? one click and you're back in, with your things
+		var jb := Ui.button("Join %s's bunker again" % str(back.get("host", "the host")).substr(0, 16), func() -> void:
+			var err := Net.rejoin()
+			_status.text = err if err != "" else "Joining again...", 400)
+		jb.add_theme_color_override("font_color", Ui.ACID)
+		items.append(jb)
 	if not save.is_empty():
 		items.append(Ui.button("Continue (day %d)" % int(save["st"]["day"]), func() -> void: Net.start_offline(_save_cfg(save)), 400))
 	items.append(Ui.button("New game on your own", func() -> void: show_new(), 400))
@@ -214,9 +229,11 @@ func show_together() -> void:
 			var err := Net.join_game(ip.text)
 			if err != "":
 				_status.text = err)]),
-		Ui.button("Back", func() -> void:
+		Ui.row([Ui.button("Back", func() -> void:
 			Net.leave(false)
-			show_main(), 200)]
+			show_main(), 200),
+			# (for working out what went wrong: connection.log says what the connection did, with the time)
+			Ui.button("Show the connection log", func() -> void: OS.shell_show_in_file_manager(ProjectSettings.globalize_path(Net.log_path())), 320)])]
 	_show("together", items, 560)
 	if not Net.start_listening():
 		_status.text = "Can't look for games (is the game open twice?). Use the address instead."
@@ -246,7 +263,7 @@ func show_lobby() -> void:
 func _refresh() -> void:
 	if not is_inside_tree() or ui == null:
 		return
-	if Net.is_online() and _page_name == "together" and not Net.is_host():
+	if Net.is_online() and _page_name in ["together", "main"] and not Net.is_host():
 		show_lobby()
 		return
 	if _page_name == "together" and is_instance_valid(_list):

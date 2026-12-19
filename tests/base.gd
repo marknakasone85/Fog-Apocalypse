@@ -48,6 +48,24 @@ func until(f: Callable, sec: float) -> float:
 	return -1.0
 
 
+## This run's part of the connection log (Net.note).
+func net_log() -> String:
+	var t := FileAccess.get_file_as_string(Net.log_path())
+	return t.substr(maxi(0, t.rfind("---- Fog Apocalypse")))
+
+
+## Every one of these lines is in the connection log, and no address is.
+func log_has(lines: Array) -> String:
+	var t := net_log()
+	var missing: Array = []
+	for l: String in lines:
+		if not t.contains(l):
+			missing.append(l)
+	if RegEx.create_from_string("\\d+\\.\\d+\\.\\d+\\.\\d+").search(t):
+		missing.append("(an address is in it)")
+	return "" if missing.is_empty() else "missing: " + ", ".join(missing)
+
+
 func clear_foes() -> void:
 	for uid: int in game.foes.keys():
 		game.remove_foe(game.foes[uid])

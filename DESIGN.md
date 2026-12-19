@@ -109,6 +109,15 @@ then maybe some sort of plasma laser gun")
 - **The Plasma Rifle** *(filled in: built at the workbench with the lab's drawings, intel step 2, 30 scrap)*: what it
   hits melts away to nothing.
 
+## Getting two computers together (asked, 2026-12-19: "it's just like the goat game, like the Wi-Fi sharing... we gotta
+get this right")
+- Found on the owner's Mac: macOS was keeping the game off the Wi-Fi and had never asked (every Godot game looked like
+  the same program to it). The Mac app now has its own identity, the game says when the computer is blocking it and
+  opens the right setting, and "no answer" says which computer to look at.
+- *(filled in)* A **Join again** button after a drop; a **connection log** to look at afterwards; "NO WORD FROM THE
+  HOST" on screen when the Wi-Fi goes quiet; friends are told at once when the host leaves; the join code stays the
+  same for an evening.
+
 ## Ideas for later
 - Still the owner's call: should fixing the door cost scrap? Should the ending come sooner or later (9 intel)?
 - Raiders in their own cars; something big enough to chase the Ark.

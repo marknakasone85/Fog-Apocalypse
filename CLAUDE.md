@@ -36,14 +36,30 @@ things for seconds on bad Wi-Fi):
 - The host sends `_s_moves` (15/s); `_s_state` (everything, once, when a friend arrives or says `_c_hello`); then
   `_s_delta` 6/s: each change three times, plus everything else in turn (`_changes`, under 1000 bytes: one packet).
   A new key in `st`, `st.cars[id]` or `vit[id]` is synced by itself; never rely on a key being removed.
+- A friend's main menu offers "Join ...'s bunker again" (`Net.rejoin`, `Profile.data.rejoin`); the host's join code
+  stays the same for six hours (`host_code`) so that still works when the host has had to start again.
 - `tell()` > `_ev` for things that must arrive (messages, the ending); sounds and flashes go by `_fx` and may be lost.
 - Scenes change only with `Net.go_to()` (after the messages, before the free), and every `@rpc` in game.gd starts with
   `if not is_inside_tree(): return`: a message for a game that's just been left crashed the built app in Goat War.
   Never connect a timer or tween to a lambda that holds a node (bind values, or use the node's own tween).
 - People are remembered by `Profile.player_id()` (`_pids`, `_gone`, the save's packs): a friend who drops out and joins
-  again gets everything back. Joining needs `Net.join_code` (4 digits, new for each hosted game; tests on `--port` use 0000).
+  again gets everything back. Joining needs `Net.join_code` (4 digits, kept six hours; tests on `--port` use 0000).
 
 ## Things that went wrong once
+- **Two Macs couldn't join each other (0.5.0, and Goat War Front).** Every Godot game is the same program file with
+  the same Mach-O UUID, macOS keeps its Local Network permission by that UUID, and with several such games installed
+  it never asked and kept the game off the Wi-Fi: the host showed in the list and joining never got an answer.
+  `tools/build_mac.sh` now gives the app its own UUID (`tools/own_uuid.py`) and signs it again; the game notices the
+  block (`Net._shout`, `lan_blocked`) and says what to switch on. **Tests on one Mac cannot see this** (started from a
+  shell they borrow its permission, and they talk to themselves): `tools/check_lan.sh` starts the built app the way a
+  double-click does. A real answer needs two computers.
+  Apple (TN3179) says it tracks a program by its code signature and cannot do that properly for ad-hoc signing, and
+  macOS 26.3 can keep an allowed app blocked: the lasting fix is a Developer ID (the owner's call). Programs started
+  from Terminal are let through, which is the fallback in INSTALL.md.
+- ENet "throttles": after late answers it throws away quick messages for seconds (a friend who had just joined saw
+  nothing for 2.6 s). `Net._patience` switches it off; `tests/stall_friend.gd` counts the first 5 seconds.
+- The connection log (`Net.note`, `user://connection.log`, Play together > Show the connection log) is the first place
+  to look after a bad session; godot.log is overwritten by test runs. Compile checks need `--profile=test_x` too.
 - The path map is 49 squares. Regions and the map must NOT use async iterations (`_bake`): they sometimes never arrive.
 - World size is `GD.HALF` / `GD.EDGE`; roads `GD.ROADS` (also drawn by `ground.gdshader`, at most 12). Anything built far away
   goes through `world._far()` so it isn't drawn through the fog (the ending turns that off).
