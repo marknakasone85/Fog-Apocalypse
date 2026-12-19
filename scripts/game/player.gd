@@ -8,6 +8,8 @@ const Bunker := preload("res://scripts/game/bunker.gd")
 const People := preload("res://scripts/game/people.gd")
 const Props := preload("res://scripts/game/props.gd")
 const Cave := preload("res://scripts/game/cave.gd")
+const V := preload("res://scripts/data/vehicles.gd")
+const Car := preload("res://scripts/game/car.gd")
 const NET_SIZE := 9
 const REACH := 2.7
 
@@ -25,6 +27,11 @@ var guns: Array = ["", ""]
 var mags := {}
 var spare := {}
 var slot := 0                   # 0, 1 = guns; 2 to 6 = traps and bombs
+var riding := 0                 # the vehicle they're in (0 = on foot), and which seat
+var seat := 0
+var chase := true               # in a vehicle: the camera behind it, or through your own eyes
+var _idle := 0.0                # since the mouse last moved
+var _body: Node3D               # you, sitting in it, for the camera behind
 var torn_shown := 0             # how their body is being shown (game._show_bodies)
 var vision := 0
 var mil_on := false             # army rounds loaded
@@ -151,12 +158,17 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var s := Settings.mouse_sensitivity * (cam.fov / Settings.fov)
+		_idle = 0.0
 		yaw = wrapf(yaw - e.relative.x * s, -PI, PI)
 		pitch = clampf(pitch - e.relative.y * s * (-1.0 if Settings.invert_y else 1.0), -1.5, 1.5)
 
 
 func _physics_process(delta: float) -> void:
 	if not mine:
+		return
+	if riding != 0:
+		moving = game.cars[riding].vel if game.cars[riding].mine() else game.cars[riding].fwd() * game.cars[riding].speed
+		velocity = Vector3.ZERO
 		return
 	var v: Dictionary = game.my()
 	var dir := Vector3.ZERO
@@ -198,6 +210,169 @@ func _physics_process(delta: float) -> void:
 
 func _roof_low() -> bool:
 	return not game.clear_line(global_position + Vector3(0, 0.5, 0), global_position + Vector3(0, 1.8, 0))
+
+
+# ---------------------------------------------------------------- in a vehicle
+## The game says where we're sitting (in_car 0 = on foot). Called every frame, after the vehicles have moved.
+func ride(in_car: int, at: int, _delta: float) -> void:
+	if in_car != riding:
+		if in_car == 0:
+			_step_out(game.cars.get(riding))
+		elif mine:
+			yaw = game.cars[in_car].yaw
+			pitch = -0.1
+			vision = vision if vision > 0 else 0
+			_clear_ghost()
+			if slot >= 2:
+				slot = 0
+			_make_gun()
+		riding = in_car
+		_shape.set_deferred("disabled", in_car != 0)
+		if _body:
+			_body.queue_free()
+			_body = null
+	if in_car == 0:
+		return
+	if at != seat and mine and at == 0:
+		yaw = game.cars[in_car].yaw
+	seat = at
+	var c: Car = game.cars[in_car]
+	if seat_kind() != "gun":                 # your eyes turn with it; the gunner's stay where they're aimed
+		yaw = wrapf(yaw + c.turned, -PI, PI)
+	global_position = c.seat_point(at) - Vector3(0, 0.62, 0)
+	if mine and _body == null and c.seat_open(at):
+		_body = People.build("assault", Net.players.keys().find(id) % 4, "woodland")
+		game.add_child(_body)
+
+
+func _step_out(c: Node3D) -> void:
+	if c == null or not mine:
+		return
+	var h: Vector2 = c.d["half"]
+	for o: Vector3 in [Vector3(-h.x - 0.6, 0.1, 0), Vector3(h.x + 0.6, 0.1, 0), Vector3(0, 0.1, h.y + 0.7), Vector3(0, 0.1, -h.y - 0.7)]:
+		var p: Vector3 = c.global_transform * o
+		if game.clear_line(c.global_position + Vector3(0, 1.2, 0), p + Vector3(0, 1.0, 0)):
+			global_position = Vector3(p.x, maxf(c.global_position.y, 0.0) + 0.1, p.z)
+			break
+	pitch = clampf(pitch, -0.4, 0.4)
+
+
+func seat_kind() -> String:
+	if riding == 0:
+		return ""
+	var c: Car = game.cars[riding]
+	if seat == c.gun_seat() and seat != 0:
+		return "gun"
+	return "drive" if seat == 0 else "ride"
+
+
+## Sitting somewhere you can use your own gun?
+func hands_free() -> bool:
+	return riding == 0 or (seat_kind() == "ride" and game.cars[riding].seat_open(seat))
+
+
+## How far somebody has to reach to get at you.
+func girth() -> float:
+	return game.cars[riding].d["half"].x + 0.35 if riding != 0 else 0.0
+
+
+func _ride_buttons(dead: bool) -> void:
+	if dead or busy:
+		return
+	var c: Car = game.cars[riding]
+	if Input.is_action_just_pressed("use"):
+		game.do("leave")
+	if Input.is_action_just_pressed("crouch"):
+		chase = not chase
+	if Input.is_action_just_pressed("knife"):             # X: the next free seat
+		var seats: Array = c.info()["seats"]
+		for k in range(1, seats.size()):
+			if seats[(seat + k) % seats.size()] == 0:
+				game.do("seat", (seat + k) % seats.size())
+				break
+	if seat == 0 and Input.is_action_just_pressed("light"):
+		game.do("carlights")
+	if seat == c.gun_seat():
+		if Input.is_action_pressed("fire"):
+			_fire_mount(c, Input.is_action_just_pressed("fire"))
+	elif seat == 0 and Input.is_action_just_pressed("fire"):
+		game.do("horn")
+
+
+## The gun on the vehicle: it shoots at what's in the middle of your screen.
+func _fire_mount(c: Car, pressed: bool) -> void:
+	if _wait > 0.0:
+		return
+	if c.info()["ammo"] <= 0:
+		if pressed:
+			Sfx.play2d("dry")
+			game.hud.note("The belt's empty. Drive home: it's refilled when you get in by the bunker.", false)
+		return
+	var g: Dictionary = V.GUNS[c.d["gun"]]
+	_wait = 60.0 / float(g["rpm"])
+	var space := get_world_3d().direct_space_state
+	var sp := deg_to_rad(g["spread"])
+	var dir := (-cam.global_basis.z + cam.global_basis.x * randfn(0.0, sp * 0.6) + cam.global_basis.y * randfn(0.0, sp * 0.6)).normalized()
+	var from := cam.global_position + dir * (3.0 if chase and seat == 0 else 0.6)
+	var far := from + dir * float(g["range"])
+	var skip: Array[RID] = [c.get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(from, far, 1 | 4, skip)
+	q.collide_with_areas = true
+	var r := space.intersect_ray(q)
+	var at: Vector3 = r["position"] if not r.is_empty() else far
+	var mz := c.muzzle()
+	var q2 := PhysicsRayQueryParameters3D.create(mz, at + (at - mz).normalized() * 0.4, 1 | 4, skip)
+	q2.collide_with_areas = true
+	var r2 := space.intersect_ray(q2)
+	var end: Vector3 = r2["position"] if not r2.is_empty() else at
+	var hits: Array = []
+	if not r2.is_empty():
+		var o: Object = r2["collider"]
+		if o is Area3D:
+			o = (o as Area3D).get_parent()
+		if o and "uid" in o:
+			hits.append(o.uid)
+			hit_mark = 1.0
+			Sfx.play2d("hit_marker")
+			game.fx.impact(end, r2["normal"], "foe")
+		else:
+			game.fx.impact(end, r2["normal"], "dust")
+	game.fx.shot(mz, end, Color(1.0, 0.75, 0.35))
+	Sfx.play3d(g["sound"], mz, -2.0)
+	_shake = maxf(_shake, 0.35)
+	game.do("vshot", [from, dir, hits, end])
+
+
+func _ride_camera(delta: float) -> void:
+	var c: Car = game.cars[riding]
+	_idle += delta
+	var what := seat_kind()
+	var look := Vector3(pitch + _kick.y, yaw + _kick.x, 0)
+	if what == "gun":
+		var b := Basis(Vector3.UP, yaw)
+		cam.global_position = c.global_transform * ((V.ALL[c.kind]["mount"] as Vector3) + Vector3(0, 0.84, 0)) + b * Vector3(0, 0, 0.5)
+	elif (what == "drive" and chase) or (what == "ride" and not c.seat_open(seat)):
+		if what == "drive" and _idle > 1.1 and absf(c.speed) > 2.5:          # leave the mouse alone and it swings round behind
+			yaw = lerp_angle(yaw, c.yaw if c.speed > -1.0 else c.yaw + PI, clampf(delta * 2.6, 0.0, 1.0))
+			pitch = lerpf(pitch, -0.16, clampf(delta * 1.5, 0.0, 1.0))
+		look = Vector3(pitch, yaw, 0)
+		var top := c.global_position + Vector3(0, float(c.d["tall"]) + 0.55, 0)
+		var back := Basis.from_euler(Vector3(minf(pitch, 0.25), yaw, 0)) * Vector3(0, 0.25, 2.3 + (c.d["half"] as Vector2).y * 1.7)
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + back, 1))
+		cam.global_position = top + back if hit.is_empty() else (hit["position"] as Vector3).lerp(top, 0.08)
+		cam.global_position.y = maxf(cam.global_position.y, 0.4)
+	elif what == "drive":
+		cam.global_position = c.global_transform * (Car.EYE[c.kind] as Vector3)
+	else:
+		cam.global_position = c.seat_point(seat) + Vector3(0, 0.74, 0)
+	var sh := Vector3(sin(Time.get_ticks_msec() * 0.05), cos(Time.get_ticks_msec() * 0.043), 0) * _shake * 0.02
+	cam.global_rotation = look + sh
+	if _body:
+		_body.visible = chase and what == "drive"
+		_body.global_position = global_position
+		_body.rotation.y = c.yaw
+		People.set_mask(_body, game.my()["on"])
+		People.animate(_body, {"speed": 0.0, "air": true, "aim_pitch": -0.2, "weapon": "rifle"}, delta)
 
 
 # ---------------------------------------------------------------- every frame
@@ -244,8 +419,10 @@ func _process(delta: float) -> void:
 		cam.look_at(global_position + Vector3(0, 0.2, 0))
 	else:
 		_gone = 0.0
+		if riding != 0:
+			_ride_camera(delta)
 	var g := gun()
-	aiming = not dead and not busy and g != "" and Input.is_action_pressed("aim") and _reload <= 0.0
+	aiming = not dead and not busy and hands_free() and g != "" and Input.is_action_pressed("aim") and _reload <= 0.0
 	_aim_f = move_toward(_aim_f, 1.0 if aiming else 0.0, delta * 6.0)
 	var zoom: float = _d(g)["zoom"] if g != "" else 1.0
 	if vision > 0 and game.st["vision"] >= 2 and g != "":
@@ -281,17 +458,22 @@ func _buttons(delta: float, dead: bool) -> void:
 		_use_t = 0.0
 		hold = 0.0
 		return
-	for i in 10:
+	if riding != 0:
+		_ride_buttons(dead)
+	for i in (10 if riding == 0 else (2 if hands_free() else 0)):
 		if Input.is_action_just_pressed("slot%d" % (i + 1)):
 			choose(i)
-	if Input.is_action_just_pressed("next"):
+	if not hands_free():
+		pass
+	elif Input.is_action_just_pressed("next"):
 		_cycle(1)
 	elif Input.is_action_just_pressed("prev"):
 		_cycle(-1)
 	if Input.is_action_just_pressed("mask"):
 		game.do("mask")
-	_torch_button(delta)
-	if Input.is_action_just_pressed("knife"):
+	if riding == 0 or seat != 0:
+		_torch_button(delta)
+	if riding == 0 and Input.is_action_just_pressed("knife"):
 		_knife()
 	if Input.is_action_just_pressed("wipe") and (dust > 0.05 or blood > 0.05):
 		wiping = 0.5
@@ -320,7 +502,9 @@ func _buttons(delta: float, dead: bool) -> void:
 		_next_vision()
 	if Input.is_action_just_pressed("reload"):
 		_start_reload()
-	if slot >= 2:
+	if not hands_free():
+		_clear_ghost()
+	elif slot >= 2 and riding == 0:
 		_trap_in_hand()
 	elif gun() != "":
 		_clear_ghost()
@@ -331,7 +515,10 @@ func _buttons(delta: float, dead: bool) -> void:
 			_fire(Input.is_action_just_pressed("fire"))
 	else:
 		_clear_ghost()
-	_use_button(delta)
+	if riding == 0:
+		_use_button(delta)
+	else:
+		hold = 0.0
 
 
 ## F: tap to switch the torch, hold to wind it up.
@@ -390,7 +577,7 @@ func choose(i: int) -> void:
 func _cycle(d: int) -> void:
 	for k in range(1, 10):
 		var i := posmod(slot + d * k, 10)
-		if (i < 2 and guns[i] != "") or (i >= 2 and game.my()["pack"][GD.TRAP_ORDER[i - 2]] > 0):
+		if (i < 2 and guns[i] != "") or (i >= 2 and riding == 0 and game.my()["pack"][GD.TRAP_ORDER[i - 2]] > 0):
 			choose(i)
 			return
 
@@ -472,7 +659,7 @@ func _show_gun(delta: float, dead: bool) -> void:
 		_blade.position = Vector3(0.22 - 0.2 * k, -0.2 + 0.08 * k, -0.28 - 0.42 * k)
 		_blade.rotation = Vector3(0.1, 0.5 - 0.5 * k, -0.4)
 	_laser(dead)
-	_hand.visible = not dead and _stab <= 0.05 and not (scoped() and _aim_f > 0.85)
+	_hand.visible = not dead and hands_free() and _stab <= 0.05 and not (scoped() and _aim_f > 0.85)
 	var fast := moving.length() > GD.WALK + 0.8
 	var down := 0.0
 	if _reload > 0.0:
@@ -708,7 +895,7 @@ func _vision_ok() -> void:
 # ---------------------------------------------------------------- what E does
 func _find_target(v: Dictionary, dead: bool) -> void:
 	target = {}
-	if dead or busy:
+	if dead or busy or riding != 0:
 		return
 	var from := cam.global_position
 	var fwd := -cam.global_basis.z
@@ -718,6 +905,11 @@ func _find_target(v: Dictionary, dead: bool) -> void:
 		list.append([u["kind"], u.get("arg"), u["pos"]])
 	for i in game.world.containers.size():
 		list.append(["search", i, game.world.containers[i]["pos"]])
+	for c: int in game.cars:
+		if from.distance_to(game.cars[c].global_position) < 8.0:
+			list.append(["car", c, game.cars[c].side_of(from)])
+			list.append(["boot", c, game.cars[c].back_point()])
+	list.append(["pump", null, game.world.pumps])
 	for t: int in game.traps:
 		list.append(["trap", t, game.traps[t]["pos"] + Vector3(0, 0.08 if game.traps[t]["kind"] == "shock" else 0.7, 0)])
 	for b: int in game.bags:
@@ -770,6 +962,32 @@ func _describe(v: Dictionary) -> void:
 				if s["door_hp"] < GD.DOOR_HP - 0.5:
 					long = "fix it (%d%%)" % int(s["door_hp"])
 		"shutter": text = "Open the shutter" if s["shut"][target["arg"]] else "Close the shutter"
+		"pump": text = "Fill a can with fuel (%d left today)" % s["pump"]
+		"car":
+			var i: Dictionary = s["cars"][target["arg"]]
+			var full: float = V.stat(i["kind"], i["ups"])["hp"]
+			var pc := int(i["hp"] / full * 100.0)
+			var nm: String = V.ALL[i["kind"]]["name"]
+			if i["run"]:
+				text = "Get in: %s  (%d%% health, %d%% fuel)" % [nm, pc, int(i["fuel"])]
+			else:
+				text = "%s: broken down (%d%%, it runs at %d%%)" % [nm, pc, int(V.DRIVES_AT)]
+			if pc < 99:
+				long = "fix it with scrap (%d in your pack)" % v["pack"]["scrap"]
+		"boot":
+			var i: Dictionary = s["cars"][target["arg"]]
+			var n: int = game.boot_count(i)
+			var mine_n := 0
+			for k: String in game.BOOT:
+				mine_n += maxi(0, v["pack"][k] - (1 if k == "medikit" else 0))
+			if game.car_home(target["arg"]) and n > int(i["cargo"].get("fuel", 0)):
+				text = "Unload it all into the bunker (%s)" % game.list_items(i["cargo"])
+			elif mine_n > 0:
+				text = "Put your things in the back (%d of %d)" % [n, V.ALL[i["kind"]]["hold"]]
+			else:
+				text = "In the back: %s" % game.list_items(i["cargo"])
+			if v["pack"]["fuel"] > 0 and i["fuel"] < 97.0 and V.ALL[i["kind"]]["tank"] > 0.0:
+				long = "pour in a can of fuel (%d%% now)" % int(i["fuel"])
 		"bench": text = "Workbench: make traps and upgrades"
 		"intel": text = "Pin %d intel on the board" % v["pack"]["intel"] if v["pack"]["intel"] > 0 else "Read the intel board"
 		"log": text = "Play the last recording"
@@ -819,6 +1037,19 @@ func _use_button(delta: float) -> void:
 					if _tick <= 0.0 and game.st["door_hp"] < GD.DOOR_HP:
 						_tick = 0.25
 						game.do("fix")
+			"car":
+				if _use_t > 0.3:
+					var i: Dictionary = game.st["cars"][_use_on["arg"]]
+					hold = clampf(i["hp"] / float(V.stat(i["kind"], i["ups"])["hp"]), 0.02, 1.0)
+					_tick -= delta
+					if _tick <= 0.0 and hold < 0.995:
+						_tick = 0.4
+						game.do("carfix", _use_on["arg"])
+			"boot":
+				hold = clampf((_use_t - 0.2) / 0.9, 0.0, 1.0)
+				if hold >= 1.0:
+					game.do("carfuel", _use_on["arg"])
+					_use_done = true
 			"trap":
 				hold = clampf((_use_t - 0.2) / 0.6, 0.0, 1.0)
 				if hold >= 1.0:
@@ -845,6 +1076,11 @@ func _tap(u: Dictionary) -> void:
 			game.do("bench")
 			game.hud.open_bench()
 		"trade": game.hud.open_trade(u["arg"])
+		"car":
+			if game.st["cars"][u["arg"]]["run"]:
+				game.do("ride", u["arg"])
+			else:
+				game.hud.note("It won't start. Hold E to fix it with scrap.", false)
 		"intel":
 			if game.my()["pack"]["intel"] > 0:
 				game.do("intel")
@@ -897,7 +1133,10 @@ func apply_net(a: PackedFloat32Array, at: int) -> void:
 
 func _show_other(delta: float) -> void:
 	var v: Dictionary = game.vit.get(id, {})
-	if _net.size() == NET_SIZE:
+	if _net.size() == NET_SIZE and riding != 0:
+		yaw = lerp_angle(yaw, _net[3], clampf(delta * 14.0, 0.0, 1.0))
+		_aim_pitch = lerpf(_aim_pitch, _net[4], clampf(delta * 14.0, 0.0, 1.0))
+	elif _net.size() == NET_SIZE:
 		var want := Vector3(_net[0], _net[1], _net[2]) + moving * 0.06
 		global_position = global_position.lerp(want, clampf(delta * 14.0, 0.0, 1.0))
 		yaw = lerp_angle(yaw, _net[3], clampf(delta * 14.0, 0.0, 1.0))
@@ -908,8 +1147,13 @@ func _show_other(delta: float) -> void:
 	_torch.visible = _flags & 4 != 0 and not v.get("dead", false)
 	People.set_mask(model, v.get("on", false))
 	var lv := moving.rotated(Vector3.UP, -yaw)
-	People.animate(model, {"speed": moving.length(), "move": Vector2(lv.x, -lv.z), "aim_pitch": _aim_pitch, "sprint": moving.length() > GD.WALK + 1.0,
-		"air": _flags & 16 != 0, "firing": _shot_t > 0.0, "dead": v.get("dead", false), "weapon": {"pistol": "smg", "revolver": "smg", "crossbow": "rifle", "flamer": "lmg"}.get(GD.GUN_ORDER[_gun], GD.GUN_ORDER[_gun]) if _gun >= 0 and _gun < GD.GUN_ORDER.size() else "rifle"}, delta)
+	if riding != 0:
+		model.visible = game.cars[riding].seat_open(seat) and torn_shown != 2
+		lv = Vector3.ZERO
+	elif torn_shown != 2:
+		model.visible = true
+	People.animate(model, {"speed": moving.length() if riding == 0 else 0.0, "move": Vector2(lv.x, -lv.z), "aim_pitch": _aim_pitch, "sprint": moving.length() > GD.WALK + 1.0,
+		"air": _flags & 16 != 0 or riding != 0, "firing": _shot_t > 0.0, "dead": v.get("dead", false), "weapon": {"pistol": "smg", "revolver": "smg", "crossbow": "rifle", "flamer": "lmg"}.get(GD.GUN_ORDER[_gun], GD.GUN_ORDER[_gun]) if _gun >= 0 and _gun < GD.GUN_ORDER.size() else "rifle"}, delta)
 	model.position.y = -0.35 if _flags & 1 else 0.0
 
 

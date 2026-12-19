@@ -1,13 +1,13 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.3.0"
-const NET_VERSION := "fog-3"
+const GAME_VERSION := "0.4.0"
+const NET_VERSION := "fog-4"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 
 # ---------------------------------------------------------------- time (seconds of real time)
-const DAY_LEN := 330.0            # sunrise (06:00) to sunset (20:00)
+const DAY_LEN := 420.0            # sunrise (06:00) to sunset (20:00)
 const NIGHT_LEN := 210.0          # sunset to sunrise
 const START_HOUR := 8.0
 const DAWN := 6.0
@@ -21,7 +21,8 @@ const FOG_HURTS := 0.2            # how much fog in the bunker before it hurts
 const FOG_DAMAGE := 4.0           # health a second without a mask
 const DOOR_HP := 100.0
 const DOOR_FIX := 12.0            # door health a second while somebody holds E
-const EDGE := 118.0               # the fog is too thick beyond this
+const HALF := 262.0               # half the width of the world
+const EDGE := 246.0               # the fog is too thick beyond this
 
 # ---------------------------------------------------------------- people
 const HP := 100.0
@@ -38,7 +39,7 @@ const REVIVE_TIME := 2.5
 const WALK := 3.5
 const SPRINT := 6.0
 const CROUCH := 1.7
-const PACK := {"food": 5, "water": 5, "scrap": 30, "medikit": 3, "lure": 3, "turret": 2, "shock": 4, "charge": 3, "fire": 5, "intel": 9, "mine": 4, "sensor": 3, "lamp": 4, "flare": 8, "filter": 3, "mil": 300}
+const PACK := {"food": 5, "water": 5, "scrap": 30, "medikit": 3, "lure": 3, "turret": 2, "shock": 4, "charge": 3, "fire": 5, "intel": 9, "mine": 4, "sensor": 3, "lamp": 4, "flare": 8, "filter": 3, "mil": 300, "fuel": 3}
 
 ## Guns. "model" is the War Front weapon model, rpm, mag, reserve, dmg, spread (deg), range, kick, sound.
 const GUNS := {
@@ -71,7 +72,7 @@ const FLAMER_COST := 14
 const MIL_DMG := 2.0
 
 ## What a trader has: [what you get, how many, price in army rounds]; and what they'll buy.
-const BUY := [["medikit", 1, 20], ["food", 1, 4], ["water", 1, 4], ["scrap", 10, 12], ["intel", 1, 30], ["fire", 1, 7], ["mine", 1, 10], ["sensor", 1, 9], ["flare", 4, 5], ["filter", 1, 5]]
+const BUY := [["medikit", 1, 20], ["food", 1, 4], ["water", 1, 4], ["scrap", 10, 12], ["intel", 1, 30], ["fire", 1, 7], ["mine", 1, 10], ["sensor", 1, 9], ["flare", 4, 5], ["filter", 1, 5], ["fuel", 1, 8]]
 const SELL := [["food", 1, 2], ["water", 1, 2], ["scrap", 5, 3], ["medikit", 1, 8]]
 const FAKE_TRADER := 0.25         # from day 4: this often, the person at the door isn't a trader
 
@@ -165,6 +166,26 @@ const PLACES := [
 	{"id": "market", "name": "Supermarket", "kind": "market", "pos": Vector2(6, 84), "size": Vector2(22, 14), "face": 2, "col": Color(0.6, 0.57, 0.5), "tex": "concrete"},
 	{"id": "redhouse", "name": "Red House", "kind": "house", "pos": Vector2(-72, 82), "size": Vector2(10, 9), "face": 1, "col": Color(0.5, 0.2, 0.16), "tex": "siding"},
 	{"id": "cabin", "name": "Cabin", "kind": "house", "pos": Vector2(80, 84), "size": Vector2(8, 7), "face": 3, "col": Color(0.36, 0.26, 0.18), "tex": "planks"},
+	# further out: you'll want wheels
+	{"id": "golf", "name": "Golf Club", "kind": "shop", "pos": Vector2(-136, 118), "size": Vector2(14, 10), "face": 3, "col": Color(0.58, 0.58, 0.52), "tex": "siding"},
+	{"id": "checkpoint", "name": "Army Checkpoint", "kind": "police", "pos": Vector2(171, -70), "size": Vector2(13, 11), "face": 3, "col": Color(0.36, 0.38, 0.28), "tex": "concrete"},
+	{"id": "depot", "name": "Army Depot", "kind": "garage", "pos": Vector2(172, -206), "size": Vector2(16, 13), "face": 3, "col": Color(0.34, 0.37, 0.28), "tex": "metal"},
+	{"id": "motel", "name": "Motel", "kind": "school", "pos": Vector2(60, 187), "size": Vector2(22, 12), "face": 2, "col": Color(0.6, 0.45, 0.36), "tex": "siding"},
+	{"id": "church", "name": "Church", "kind": "barn", "pos": Vector2(-58, 190), "size": Vector2(13, 18), "face": 2, "col": Color(0.6, 0.6, 0.56), "tex": "siding"},
+	{"id": "junkyard", "name": "Junkyard", "kind": "garage", "pos": Vector2(202, 96), "size": Vector2(13, 11), "face": 3, "col": Color(0.42, 0.33, 0.24), "tex": "metal"},
+	{"id": "hospital", "name": "Hospital", "kind": "clinic", "pos": Vector2(-186, -64), "size": Vector2(20, 14), "face": 3, "col": Color(0.62, 0.63, 0.6), "tex": "concrete"},
+	{"id": "station", "name": "Train Station", "kind": "market", "pos": Vector2(62, -206), "size": Vector2(24, 14), "face": 0, "col": Color(0.46, 0.32, 0.25), "tex": "brick"},
+	{"id": "mast", "name": "Radio Mast", "kind": "police", "pos": Vector2(-118, -214), "size": Vector2(12, 10), "face": 0, "col": Color(0.5, 0.5, 0.47), "tex": "concrete"},
+	{"id": "ranch", "name": "Ranch", "kind": "house", "pos": Vector2(92, 150), "size": Vector2(12, 9), "face": 0, "col": Color(0.5, 0.36, 0.24), "tex": "planks"},
+	{"id": "bigbarn", "name": "Cattle Barn", "kind": "barn", "pos": Vector2(124, 144), "size": Vector2(14, 18), "face": 0, "col": Color(0.44, 0.2, 0.14), "tex": "planks"},
+	{"id": "warehouse", "name": "Warehouse", "kind": "market", "pos": Vector2(-236, 52), "size": Vector2(22, 16), "face": 2, "col": Color(0.4, 0.43, 0.46), "tex": "metal"},
+]
+
+## The roads, as [from, to].
+const ROADS := [
+	[Vector2(-262, 19), Vector2(262, 19)], [Vector2(150, 19), Vector2(150, -170)], [Vector2(150, -170), Vector2(152, -240)], [Vector2(150, -170), Vector2(-20, -190)],
+	[Vector2(-20, -190), Vector2(-205, -186)], [Vector2(-205, -186), Vector2(-218, 19)], [Vector2(-160, 19), Vector2(-160, 168)], [Vector2(-160, 168), Vector2(180, 168)],
+	[Vector2(180, 168), Vector2(180, 19)],
 ]
 
 ## What's in the cupboards: for each container kind, [item, chance, least, most].
@@ -173,10 +194,10 @@ const LOOT := {
 	"cupboard": [["food", 0.75, 1, 2], ["water", 0.45, 1, 1], ["scrap", 0.3, 1, 2]],
 	"shelf": [["food", 0.8, 1, 2], ["water", 0.7, 1, 2]],
 	"crate": [["flare", 0.3, 1, 3], ["scrap", 1.0, 3, 6], ["food", 0.25, 1, 2], ["water", 0.25, 1, 2]],
-	"toolbox": [["scrap", 1.0, 4, 7], ["flare", 0.25, 1, 2]],
+	"toolbox": [["fuel", 0.35, 1, 1], ["scrap", 1.0, 4, 7], ["flare", 0.25, 1, 2]],
 	"medbox": [["medikit", 1.0, 1, 1], ["water", 0.4, 1, 1]],
 	"locker": [["mil", 0.6, 4, 12], ["filter", 0.5, 1, 1], ["scrap", 0.8, 2, 4], ["mask", 0.35, 1, 1], ["medikit", 0.3, 1, 1]],
-	"trunk": [["mil", 0.25, 2, 6], ["scrap", 0.9, 2, 5], ["water", 0.4, 1, 2], ["food", 0.3, 1, 1]],
+	"trunk": [["fuel", 0.5, 1, 1], ["mil", 0.25, 2, 6], ["scrap", 0.9, 2, 5], ["water", 0.4, 1, 2], ["food", 0.3, 1, 1]],
 }
 const CONTAINER_NAMES := {"fridge": "fridge", "cupboard": "cupboard", "shelf": "shelf", "crate": "crate", "toolbox": "toolbox", "medbox": "first-aid box", "locker": "locker", "trunk": "car boot"}
 const RESTOCK := 0.45             # each morning, this share of the empty ones has something in again

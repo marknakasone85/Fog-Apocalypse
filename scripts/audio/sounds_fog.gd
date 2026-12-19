@@ -72,6 +72,10 @@ static func make(name: String, v: int, rate: int, rng: RandomNumberGenerator) ->
 		"wipe": return S.finish(S.band(S.make(0.6, rate), rate, 0.0, 0.5, 1.0, 1500.0, 700.0, 1.0, 0.12, 0.25, rng), rate, 0.6)
 		"glass": return glass(rate, rng)
 		"static": return static_(rate, rng)
+		"crash": return crash(rate, rng)
+		"thud": return thud(rate, rng)
+		"horn": return horn(rate)
+		"starter": return starter(rate, rng)
 		"whoosh": return S.finish(S.band(S.make(0.5, rate), rate, 0.0, 0.45, 1.0, 700.0, 350.0, 0.6, 0.06, 0.3, rng), rate, 0.8)
 	return PackedFloat32Array()
 
@@ -518,3 +522,40 @@ static func static_(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array
 	b = S.band(b, rate, 0.0, 0.6, 0.8, 2400.0, 1700.0, 0.8, 0.02, 0.1, rng)
 	b = S.crackle(b, rate, 0.0, 0.6, 0.6, 40, 0.001, 6000.0, rng, 0.1)
 	return S.finish(b, rate, 0.55, 1.2)
+
+
+# ------------------------------------------------------------------ vehicles (0.4.0)
+static func crash(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var b := S.make(1.5, rate)
+	b = S.thump(b, rate, 0.0, 1.1, 85.0, 36.0, 0.05, 0.001, 0.16)
+	b = S.burst(b, rate, 0.0, 0.9, 0.001, 0.06, 3600.0, 600.0, 60.0, rng)
+	for i in 5:
+		var f := rng.randf_range(240.0, 1500.0)
+		b = S.ring(b, rate, rng.randf_range(0.0, 0.14), 0.35, pf([f, 1.0, 0.16, f * 1.53, 0.6, 0.1]))
+	b = S.crackle(b, rate, 0.05, 0.9, 0.5, 50, 0.002, 5000.0, rng, 1.0)
+	return S.finish(b, rate, 0.89, 2.2, 25.0)
+
+
+## Something soft, hit by something heavy.
+static func thud(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var b := S.make(0.8, rate)
+	b = S.thump(b, rate, 0.0, 1.2, 105.0, 42.0, 0.04, 0.001, 0.12)
+	b = S.burst(b, rate, 0.0, 0.6, 0.001, 0.04, 1500.0, 400.0, 60.0, rng)
+	b = S.band(b, rate, 0.04, 0.25, 0.7, 420.0, 1200.0, 3.0, 0.02, 0.14, rng)
+	return S.finish(b, rate, 0.89, 2.0, 25.0)
+
+
+static func horn(rate: int) -> PackedFloat32Array:
+	var b := S.make(0.75, rate)
+	b = S.tone(b, rate, 0.0, 0.65, 0.8, 392.0, 388.0, 0.015, 0.06, 0.6, 0.45)
+	b = S.tone(b, rate, 0.0, 0.65, 0.7, 494.0, 489.0, 0.015, 0.06, 0.6, 0.45)
+	return S.finish(b, rate, 0.8, 1.8)
+
+
+static func starter(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var b := S.make(1.1, rate)
+	for i in 6:
+		b = S.band(b, rate, i * 0.11, 0.1, 0.7, 420.0, 620.0, 3.0, 0.02, 0.04, rng)
+		b = S.thump(b, rate, i * 0.11, 0.4, 120.0, 80.0, 0.02, 0.003, 0.04)
+	b = S.burst(b, rate, 0.7, 0.9, 0.02, 0.14, 900.0, 300.0, 50.0, rng)
+	return S.finish(b, rate, 0.8, 1.6)

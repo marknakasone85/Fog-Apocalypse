@@ -2,6 +2,9 @@ extends "res://tests/base.gd"
 ## Can they walk into the bunker, up the stairs, and into every building?
 
 func run() -> void:
+	while not game.world.all_paths():
+		await get_tree().physics_frame
+	await wait(0.5)
 	for e: Array in [["to the door", Vector3(0, 0, 8), Vector3(0, 0, 5.3)], ["through the door", Vector3(0, 0, 8), Vector3(0, 0, 2)], ["to the stairs", Vector3(0, 0, 2), Vector3(2.3, 0, -3.2)],
 			["up the stairs", Vector3(2.3, 0, -3.2), Vector3(-4.2, 3.2, -3.2)], ["to the food", Vector3(0, 0, 8), Bunker.PANTRY], ["back out", Bunker.PANTRY, Vector3(70, 0, 19)],
 			["to the cave", Vector3(0, 0, 8), Vector3(-73, 0, -73)], ["into the first nest", Vector3(-73, 0, -73), Vector3(-80, 0, -101)], ["into the second nest", Vector3(-73, 0, -73), Vector3(-99, 0, -82)],

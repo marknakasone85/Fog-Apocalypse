@@ -16,6 +16,9 @@ off), plain words on the screen, and the screen always says what to do now (`hud
 - `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
 - `cave.gd` (two height maps: roof and hill; mouth plug, curtain, lab, source), `egg.gd`, `mother.gd`, `finale.gd`,
   `scripts/data/story.gd` (every word of the story). `trader.gd`.
+- `car.gd` (driving, seats, what you see), `car_models.gd`, `scripts/data/vehicles.gd` (every number). The driver's computer
+  moves the vehicle (`mine()`) and sends it (`_c_drive`); the host does fuel, damage, running things over (`_under_wheels`),
+  cargo and upgrades. State is `st["cars"][id]`, so it's synced and saved by itself. Riders: `player.riding`, `seat`.
 - Guns: `GD.GUNS` + what's fitted (`st.mods`) = `game.gun_stats(g)`; always use that, never `GD.GUNS` for numbers.
 - Copied from Goat War Front (the owner's other game; don't change that one from here): `autoload/sfx.gd`,
   `scripts/audio/*` (ours: `sounds_fog.gd`), `scripts/battle/models_mats.gd`, `models_soldier.gd`, the idea of `net.gd`.
@@ -27,6 +30,9 @@ sends. The world is never sent: both sides build it from `cfg.seed`, so building
 (`rng` in world.gd only; never change the order on one side). Change `NET_VERSION` when messages change.
 
 ## Things that went wrong once
+- The path map is 49 squares. Regions and the map must NOT use async iterations (`_bake`): they sometimes never arrive.
+- World size is `GD.HALF` / `GD.EDGE`; roads `GD.ROADS` (also drawn by `ground.gdshader`, at most 12). Anything built far away
+  goes through `world._far()` so it isn't drawn through the fog (the ending turns that off).
 - Path-finding needs gaps of 1.5 m (agent radius 0.5): narrower stairs, doors or furniture gaps cut raiders off.
 - A new trimesh in the path map can shift its voxel grid: keep `cell_height` at 0.1 or the stairs turn into a wall.
 - Anything taller than 2.1 m gets a low body for walking and an Area3D "Hit" for bullets (else it sticks in doors).
@@ -36,14 +42,15 @@ sends. The world is never sent: both sides build it from `cfg.seed`, so building
 
 ## Testing
 - `tests/run.sh` plays the game by script and checks every rule, all at once, about a minute; `tests/run.sh night traps`
-  for some. `tests/together.sh`: two copies playing together. `tests/party.sh`: four, and the host quits. `--test=hard
+  for some. `tests/together.sh`: two copies playing together. `tests/together.sh ride`: driving with a friend.
+  `tests/party.sh`: four, and the host quits. `--test=hard
   --difficulty=hard`: filters, and how long the Mother takes. Add a check when you add a rule.
 - `tests/shots.sh <folder> [names]`: pictures, in a window that doesn't take the keyboard or mouse. `--test=perf` (with
   `--shots=/tmp`): what each effect costs. `--test=balance --day=N --difficulty=hard`: how long the door holds alone.
   `--test=soak --speed=6 --day=3`: three days fast.
 - Flags (after `--`): `--solo --host --join=ip --port= --hour= --day= --speed= --difficulty= --seed= --no-foes --mute
   --probe --exit-after=S`. Always use `--profile=test_x` so the real save and settings aren't touched.
-- `tests/shots.sh <folder> "" shots2` (gore, cave, ending) and `shots3` (gear, trader).
+- `tests/shots.sh <folder> "" shots2` (gore, cave, ending) `shots3` (gear, trader) and `shots4` (vehicles, places, map).
 - Other games may be running on this computer: keep window tests short, and never stop what you didn't start.
 
 ## Releases

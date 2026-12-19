@@ -277,6 +277,7 @@ func show_how() -> void:
 		["Traps", "Made from scrap: Noise Makers, Scare Guns, Shock Plates, land mines, motion sensors, lamps and more."],
 		["Night vision and thermal", "Press V inside the bunker. Upgrade them at the workbench."],
 		["If a friend goes down", "Hold E next to them with a medikit."],
+		["Vehicles", "Find them, fix them with scrap (hold E), fill them with fuel, and fit ram bars, armour and guns at the workbench. M is the map."],
 		["Intel, and the end", "Attacks leave clues. Pin them on the board to find out what happened, and where it all comes from. Then go there and finish it."]]
 	var items: Array = []
 	for e: Array in t:

@@ -42,7 +42,7 @@ func setup(g: Node, id: int, k: String, at: Vector3, is_puppet: bool) -> void:
 	puppet = is_puppet
 	name = "Foe%d" % id
 	collision_layer = 4
-	collision_mask = 0 if is_puppet else 1
+	collision_mask = 0 if is_puppet else 1 | 16
 	floor_max_angle = deg_to_rad(50.0)
 	floor_snap_length = 0.4
 	position = at

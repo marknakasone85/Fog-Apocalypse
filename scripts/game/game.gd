@@ -15,6 +15,8 @@ const Props := preload("res://scripts/game/props.gd")
 const Cave := preload("res://scripts/game/cave.gd")
 const Egg := preload("res://scripts/game/egg.gd")
 const Mother := preload("res://scripts/game/mother.gd")
+const Car := preload("res://scripts/game/car.gd")
+const V := preload("res://scripts/data/vehicles.gd")
 const Trader := preload("res://scripts/game/trader.gd")
 const Gore := preload("res://scripts/game/gore.gd")
 const Story := preload("res://scripts/data/story.gd")
@@ -38,7 +40,8 @@ var empty := {}                 # container index -> true
 var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DOOR_HP, "door_t": 0.0, "broken": false, "shut": [false, false],
 	"fog": 0.0, "food": 4, "water": 4, "scrap": 6, "masks": 1, "medikits": 2, "vision": 1, "raid": 0, "over": false,
 	"intel": 0, "cave": false, "boss": -1.0, "mother": true, "log": false, "won": false, "kills": 0, "raiders": 0, "revives": 0,
-	"mods": {}, "flamer": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0}
+	"mods": {}, "flamer": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0,
+	"cars": {}, "seen": {}, "pump": 4}
 var density := 0.05
 var paused_by_me := false
 
@@ -48,6 +51,7 @@ var _send_t := 0.0
 var _move_t := 0.0
 var _spawn_t := 0.0
 var _was_night := false
+var _tidy_t := 5.0
 var _raid_hour := -1.0
 var _raid_dir := 1.0
 var _raid_told := false
@@ -61,6 +65,8 @@ var _howl_t := 20.0
 var _bang_t := 0.0
 var _probe_t := 0.0
 var _loaded_packs := {}
+var cars := {}                  # id -> Car (what's in them is in st["cars"])
+var _noise_t := 0.0
 var fires := {}                 # id -> {pos, t}: burning ground
 var _dangers: Array = []        # [time left, where, how wide, damage, kind]: the Mother's blows on their way
 var _mother: Mother = null
@@ -96,6 +102,10 @@ func _ready() -> void:
 	Net.roster_changed.connect(_people_changed)
 	Net.player_left.connect(func(id: int) -> void: _ready_peers.erase(id))
 	if host:
+		st["cars"] = V.fresh()
+		for c: int in st["cars"]:
+			st["cars"][c]["run"] = st["cars"][c]["hp"] >= V.DRIVES_AT
+			st["cars"][c]["hp"] *= V.stat(st["cars"][c]["kind"], [])["hp"] / 100.0
 		if Net.cfg["load"]:
 			_load_save()
 		_plan_day()
@@ -127,7 +137,7 @@ func _exit_tree() -> void:
 func _new_vitals() -> Dictionary:
 	return {"hp": GD.HP, "armor": 0.0, "food": 85.0, "water": 85.0, "has": false, "on": false, "dead": false,
 		"torn": 0, "pack": {"food": 0, "water": 0, "scrap": 0, "medikit": 0, "lure": 0, "turret": 0, "shock": 0, "charge": 0, "fire": 0, "mask": 0, "intel": 0,
-			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE}
+			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0, "fuel": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE}
 
 
 func _people_changed() -> void:
@@ -196,6 +206,7 @@ func _process(delta: float) -> void:
 		_host_tick(delta)
 	for uid: int in foes:
 		(foes[uid] as Foe).show_me(delta)
+	_show_cars(delta)
 	_show_world(delta)
 	_show_traps(delta)
 	_net_send(delta)
@@ -208,6 +219,115 @@ func _physics_process(delta: float) -> void:
 		for uid: int in foes.keys():
 			if foes.has(uid):
 				(foes[uid] as Foe).think(delta)
+
+
+## The vehicles, and everybody sitting in them.
+func _show_cars(delta: float) -> void:
+	for id: int in st["cars"]:
+		var i: Dictionary = st["cars"][id]
+		if not cars.has(id):
+			var c := Car.new()
+			c.setup(self, id, i["kind"])
+			cars[id] = c
+			add_child(c)
+			c.global_position = i["pos"] + Vector3(0, 0.05, 0)
+			c.yaw = i["yaw"]
+			c.rotation.y = c.yaw
+		(cars[id] as Car).show_me(delta)
+	for pid: int in people_nodes:
+		var p: Player = people_nodes[pid]
+		var in_car := 0
+		var seat := 0
+		for id: int in st["cars"]:
+			var at: int = (st["cars"][id]["seats"] as Array).find(pid)
+			if at >= 0:
+				in_car = id
+				seat = at
+		p.ride(in_car, seat, delta)
+	for id: int in cars:
+		(cars[id] as Car).turned = 0.0
+
+
+## How fast everybody in the seat of a vehicle is really going, and things under the wheels (host).
+func _run_cars(delta: float) -> void:
+	_noise_t -= delta
+	var listen := _noise_t <= 0.0
+	if listen:
+		_noise_t = 0.7
+		for p: Node3D in people():           # what's been found goes on the map
+			for q: Dictionary in GD.PLACES:
+				if not st["seen"].has(q["id"]) and Vector2(p.global_position.x, p.global_position.z).distance_to(q["pos"]) < 34.0:
+					st["seen"][q["id"]] = true
+			for id: int in st["cars"]:
+				if p.global_position.distance_to(st["cars"][id]["pos"]) < 26.0:
+					st["cars"][id]["seen"] = true
+	for id: int in cars:
+		var c: Car = cars[id]
+		var i: Dictionary = st["cars"][id]
+		for s in (i["seats"] as Array).size():              # somebody who left the game, or died, isn't in it any more
+			var who: int = i["seats"][s]
+			if who != 0 and (not people_nodes.has(who) or vit[who]["dead"]):
+				i["seats"][s] = 0
+		if c.driver() != multiplayer.get_unique_id() and c.driver() != 0:
+			i["pos"] = c.global_position
+			i["yaw"] = c.yaw
+		var v := absf(c.speed)
+		if c.driver() != 0:
+			i["fuel"] = maxf(0.0, i["fuel"] - v * delta * float(c.d["thirst"]) * {"easy": 0.6, "normal": 1.0, "hard": 1.25}[Net.cfg["difficulty"]])
+		if c.kind == "golf" and c.global_position.length() < 26.0 and v < 0.5:
+			i["fuel"] = minf(100.0, i["fuel"] + delta * 1.2)
+		if v > 2.5:
+			_under_wheels(c, i, v)
+		if listen and v > 2.0 and c.driver() != 0 and float(c.d["noise"]) > 0.0:
+			for m: Foe in foes_near(c.global_position, c.d["noise"]):
+				if m is Monster and m.mode == Monster.CALM and not m.leaving and not m.cave:
+					m.goal = wander_point(c.global_position, 6.0)        # it heard an engine
+					m.rest = 0.0
+
+
+func _under_wheels(c: Car, i: Dictionary, v: float) -> void:
+	var h: Vector2 = c.d["half"]
+	for f: Foe in foes_near(c.global_position, h.y + 2.0):
+		if f.collision_layer == 0 or f is Egg or f is Mother or _time - float(c.hit_at.get(f.uid, -9.0)) < 0.7:
+			continue
+		var l := c.global_transform.affine_inverse() * f.global_position
+		if absf(l.x) > h.x + f.radius * 0.7 or absf(l.z) > h.y + f.radius + 0.25:
+			continue
+		c.hit_at[f.uid] = _time
+		var dmg := 8.5 * v * float(c.d["ram"])
+		var heavy: float = {"crawler": 0.35, "stalker": 0.6, "brute": 2.6}.get(f.kind, 0.5)
+		var from := c.global_position - c.fwd() * signf(c.speed) * 3.0
+		f.take_hit(dmg, 0.0, from, c.driver(), 2 if v > 8.0 else 1)
+		if f is Monster and f.mode != Monster.MELT:
+			f.stun(1.3)
+			f.velocity = c.fwd() * c.speed * 0.8
+		sound("thud", f.global_position + Vector3.UP, 2.0, 1.0)
+		hurt_car(c.id, heavy * v * (0.35 if "ram" in i["ups"] else 1.0))
+		var keep := clampf(1.0 - heavy * 0.32 / float(c.d["ram"]), 0.25, 0.97)
+		tell("slow", [c.id, keep], c.driver())
+
+
+func hurt_car(id: int, dmg: float) -> void:
+	var i: Dictionary = st["cars"][id]
+	if i["hp"] <= 0.0:
+		return
+	i["hp"] = maxf(0.0, i["hp"] - dmg)
+	if i["hp"] <= 0.0:
+		i["run"] = false
+		sound("door_break", i["pos"] + Vector3.UP, 0.0, 1.1)
+		tell("msg", ["The %s has broken down! Fix it with scrap." % V.ALL[i["kind"]]["name"], "bad"])
+
+
+func car_of(pid: int) -> int:
+	for id: int in st["cars"]:
+		if pid in st["cars"][id]["seats"]:
+			return id
+	return 0
+
+
+## Parked close enough to the bunker to unload it and work on it?
+func car_home(id: int) -> bool:
+	return (st["cars"][id]["pos"] as Vector3).length() < 30.0
 
 
 func _show_world(delta: float) -> void:
@@ -241,8 +361,11 @@ func _show_world(delta: float) -> void:
 			f.set_hot(vision == 2 and f.global_position.distance_to(cam.global_position) < sees)
 		for id: int in people_nodes:
 			var p: Player = people_nodes[id]
-			if p != me:
+			if p != me and p.model:
 				p.set_hot(vision == 2 and p.global_position.distance_to(cam.global_position) < sees)
+		for id: int in cars:
+			(cars[id] as Car).set_hot(vision == 2 and (cars[id] as Car).driver() != 0 and (cars[id] as Car).global_position.distance_to(cam.global_position) < sees)
+		world.grow_grass(cam.global_position, 2)
 		_ambience(delta)
 
 
@@ -331,6 +454,7 @@ func _host_tick(delta: float) -> void:
 	_visitors()
 	_run_traps(delta)
 	_run_cave(delta)
+	_run_cars(delta)
 	_check_over(delta)
 
 
@@ -357,6 +481,7 @@ func _morning() -> void:
 	st["day"] += 1
 	tell("morning", [survived])
 	_intel_tonight = 0
+	st["pump"] = 4
 	st["intel"] += 1
 	tell("msg", ["You watched where they came from: +1 intel", ""])
 	var keep := GD.day_monsters(st["day"])
@@ -371,6 +496,9 @@ func _morning() -> void:
 			elif f.mode != Monster.MELT:
 				f.mode = Monster.CALM
 				f.home = f.global_position
+	for c: int in st["cars"]:                # full belts again, if it's parked at home
+		if car_home(c) and (cars[c] as Car).d["gun"] != "":
+			st["cars"][c]["ammo"] = V.GUNS[(cars[c] as Car).d["gun"]]["belt"]
 	# some cupboards have something in them again
 	var rng := RandomNumberGenerator.new()
 	for i: int in empty.keys():
@@ -424,6 +552,8 @@ func _door_and_fog(delta: float) -> void:
 
 
 func in_fog(p: Player) -> bool:
+	if p.riding != 0 and (cars[p.riding] as Car).air():
+		return false
 	return not p.inside() or st["fog"] > GD.FOG_HURTS
 
 
@@ -480,6 +610,17 @@ func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0) -
 	if not vit.has(id) or vit[id]["dead"]:
 		return
 	var v: Dictionary = vit[id]
+	if who.riding != 0 and cars.has(who.riding):
+		var c: Car = cars[who.riding]
+		var bullet := by == "a raider"
+		if not c.seat_open(who.seat):            # it hits the metal
+			hurt_car(c.id, dmg * (0.5 if bullet else 1.5))
+			sound("impact_metal" if bullet else "bang", c.global_position + Vector3.UP, 0.0, 1.3)
+			return
+		if c.kind in ["car", "humvee", "truck"] and randf() < 0.6:
+			hurt_car(c.id, dmg)
+			sound("bang", c.global_position + Vector3.UP, -3.0, 1.4)
+			return
 	dmg *= diff["hurt"]
 	var taken := minf(v["armor"], dmg * GD.ARMOR_TAKES)
 	v["armor"] -= taken
@@ -523,6 +664,13 @@ func _check_over(delta: float) -> void:
 # ================================================================= monsters
 func _population(delta: float) -> void:
 	_spawn_t -= delta
+	_tidy_t -= delta
+	if _tidy_t <= 0.0:                       # nobody's anywhere near these any more
+		_tidy_t = 3.0
+		for uid: int in foes.keys():
+			var f: Foe = foes[uid]
+			if f is Monster and not f.cave and nearest_person(f.global_position, 150.0) == null and (f.mode == Monster.CALM or f.global_position.length() > 90.0):
+				remove_foe(f)
 	if _spawn_t > 0.0 or not world.nav_ready or Settings.has_arg("no-foes"):
 		return
 	var n := 0
@@ -545,7 +693,9 @@ func _spawn_monster(night: bool) -> void:
 	var at := Vector3.ZERO
 	for i in 20:
 		var a := randf() * TAU
-		at = Vector3(cos(a), 0, sin(a)) * (randf_range(46.0, 66.0) if night else randf_range(34.0, 105.0))
+		var ppl := people()
+		var mid: Vector3 = (ppl[randi() % ppl.size()] as Node3D).global_position if ppl.size() > 0 else Vector3.ZERO
+		at = Vector3(mid.x, 0, mid.z) + Vector3(cos(a), 0, sin(a)) * (randf_range(46.0, 66.0) if night else randf_range(34.0, 100.0))
 		at = wander_point(at, 5.0)
 		if nearest_person(at, 26.0) == null and not Bunker.inside(at):
 			break
@@ -633,8 +783,8 @@ func find_path(a: Vector3, b: Vector3) -> PackedVector3Array:
 
 func wander_point(around: Vector3, r: float) -> Vector3:
 	var p := around + Vector3(randf_range(-r, r), 0, randf_range(-r, r))
-	p.x = clampf(p.x, -112.0, 112.0)
-	p.z = clampf(p.z, -112.0, 112.0)
+	p.x = clampf(p.x, -GD.EDGE + 6.0, GD.EDGE - 6.0)
+	p.z = clampf(p.z, -GD.EDGE + 6.0, GD.EDGE - 6.0)
 	p.y = 0.0
 	if Cave.near(Vector2(p.x, p.z), 3.0):
 		p += Vector3(1, 0, 1) * (maxf(Cave.HI - p.x, Cave.HI - p.z) + 6.0)
@@ -710,6 +860,8 @@ func raider_down(r: Raider, by := 0) -> void:
 	has["mil"] = randi_range(3, 9)
 	if counts_filters() and randf() < 0.5:
 		has["filter"] = 1
+	if randf() < 0.3:
+		has["fuel"] = 1
 	if randf() < 0.4:
 		has["medikit"] = 1
 	if randf() < 0.35:
@@ -801,7 +953,8 @@ func _listen(id: int) -> void:
 		st["drop"] = at
 		says.append("...dropping supplies near you. It's marked. Get there before somebody else does...")
 	if says.is_empty():
-		says.append(["...anyone still out there... stay indoors tonight...", "...they come from the north-west. All of them. Don't go up there...", "...if you can hear this, you're not the last...", "...the fog was thicker today. It's growing..."][randi() % 4])
+		says.append(["...anyone still out there... stay indoors tonight...", "...they come from the north-west. All of them. Don't go up there...", "...if you can hear this, you're not the last...", "...the fog was thicker today. It's growing...", "...the army left a Humvee at their checkpoint, east then north. It only needs scrap...",
+			"...they had a big armoured truck at the depot in the far north-east. They called it the Ark...", "...the golf club's carts still run. Quiet as anything. Those things don't even look up..."][randi() % 7])
 	tell("story", [says])
 
 
@@ -841,7 +994,7 @@ func drop_bag(at: Vector3, has: Dictionary) -> void:
 
 
 static func list_items(d: Dictionary) -> String:
-	var names := {"food": "food", "water": "water", "scrap": "scrap", "medikit": "medikit", "mask": "gas mask", "intel": "INTEL", "mil": "army rounds", "flare": "flares", "filter": "filter", "fire": "Fire Bomb",
+	var names := {"food": "food", "water": "water", "scrap": "scrap", "medikit": "medikit", "mask": "gas mask", "intel": "INTEL", "mil": "army rounds", "flare": "flares", "filter": "filter", "fire": "Fire Bomb", "fuel": "can of fuel",
 		"mine": "Land Mine", "sensor": "Motion Sensor"}
 	var parts: PackedStringArray = []
 	for k: String in names:
@@ -1129,6 +1282,8 @@ func mother_dead(m: Mother) -> void:
 
 
 func win() -> void:
+	for c: int in st["cars"]:
+		(st["cars"][c]["seats"] as Array).fill(0)
 	for uid: int in foes.keys():
 		remove_foe(foes[uid])
 	st["won"] = true
@@ -1344,6 +1499,83 @@ func _act(id: int, kind: String, arg: Variant) -> void:
 					if arg == _drop_bag:
 						st["drop"] = Vector3.ZERO
 				_lists_dirty = true
+		"ride":
+			if typeof(arg) == TYPE_INT and st["cars"].has(arg) and p.riding == 0 and p.global_position.distance_to(st["cars"][arg]["pos"]) < 7.0:
+				var at: int = (st["cars"][arg]["seats"] as Array).find(0)
+				if at < 0:
+					tell("no", ["No seats left"], id)
+				else:
+					st["cars"][arg]["seats"][at] = id
+					st["cars"][arg]["used"] = true
+					if car_home(arg) and (cars[arg] as Car).d["gun"] != "":
+						st["cars"][arg]["ammo"] = V.GUNS[(cars[arg] as Car).d["gun"]]["belt"]      # there's plenty in the bunker
+					sound("shutter", st["cars"][arg]["pos"] + Vector3.UP, 0.0, 0.9)
+		"seat":
+			var c := car_of(id)
+			if c != 0 and typeof(arg) == TYPE_INT and arg >= 0 and arg < (st["cars"][c]["seats"] as Array).size():
+				var seats: Array = st["cars"][c]["seats"]
+				if seats[arg] == 0:
+					seats[seats.find(id)] = 0
+					seats[arg] = id
+				elif seats[arg] != id:
+					tell("no", ["%s is sitting there" % Net.player_name(seats[arg])], id)
+		"leave":
+			var c := car_of(id)
+			if c != 0:
+				if absf((cars[c] as Car).speed) > 9.0:
+					tell("no", ["Slow down first!"], id)
+				else:
+					var seats: Array = st["cars"][c]["seats"]
+					seats[seats.find(id)] = 0
+					sound("shutter", st["cars"][c]["pos"] + Vector3.UP, 0.0, 0.8)
+		"carlights":
+			var c := car_of(id)
+			if c != 0 and st["cars"][c]["seats"][0] == id:
+				st["cars"][c]["lights"] = not st["cars"][c]["lights"]
+		"horn":
+			var c := car_of(id)
+			if c != 0:
+				sound("horn", st["cars"][c]["pos"] + Vector3.UP)
+				for m: Foe in foes_near(st["cars"][c]["pos"], 45.0):
+					if m is Monster and m.mode == Monster.CALM and not m.cave:
+						m.goal = wander_point(st["cars"][c]["pos"], 4.0)
+						m.rest = 0.0
+		"bump":
+			if typeof(arg) == TYPE_ARRAY and arg.size() == 2 and car_of(id) == arg[0] and typeof(arg[1]) == TYPE_FLOAT:
+				var hit := clampf(arg[1], 0.0, 40.0)
+				hurt_car(arg[0], (hit - 4.0) * 5.0 * (0.5 if "ram" in st["cars"][arg[0]]["ups"] else 1.0))
+				sound("crash", p.global_position + Vector3.UP, clampf(hit * 0.4 - 6.0, -6.0, 3.0), 1.0)
+		"carfix":
+			if typeof(arg) == TYPE_INT and st["cars"].has(arg) and p.global_position.distance_to(st["cars"][arg]["pos"]) < 8.0:
+				_fix_car(id, v, arg)
+		"carfuel":
+			if typeof(arg) == TYPE_INT and st["cars"].has(arg) and pack["fuel"] > 0 and p.global_position.distance_to(st["cars"][arg]["pos"]) < 8.0:
+				var i: Dictionary = st["cars"][arg]
+				var gives: float = V.ALL[i["kind"]]["tank"]
+				if gives > 0.0 and i["fuel"] < 97.0:
+					pack["fuel"] -= 1
+					i["fuel"] = minf(100.0, i["fuel"] + gives)
+					sound("drink", i["pos"] + Vector3.UP, 4.0, 0.6)
+					tell("got", ["%s: %d%% fuel" % [V.ALL[i["kind"]]["name"], int(i["fuel"])]], id)
+		"pump":
+			if _near(p, world.pumps, 5.0):
+				if st["pump"] <= 0:
+					tell("no", ["It's dry. A bit more seeps through by tomorrow."], id)
+				elif pack["fuel"] >= GD.PACK["fuel"]:
+					tell("no", ["You can carry %d cans" % GD.PACK["fuel"]], id)
+				else:
+					st["pump"] -= 1
+					pack["fuel"] += 1
+					sound("drink", world.pumps, 4.0, 0.5)
+					tell("got", ["+1 can of fuel"], id)
+		"boot":
+			if typeof(arg) == TYPE_INT and st["cars"].has(arg) and p.global_position.distance_to(st["cars"][arg]["pos"]) < 9.0:
+				_boot(id, v, arg)
+		"carup":
+			if p.inside() and typeof(arg) == TYPE_ARRAY and arg.size() == 2 and st["cars"].has(arg[0]):
+				_upgrade(id, arg[0], str(arg[1]))
+		"vshot":
+			_vehicle_shot(id, p, arg)
 		"intel":
 			if p.inside() and pack["intel"] > 0:
 				var before := intel_step()
@@ -1559,6 +1791,129 @@ func _make(id: int, v: Dictionary, what: String) -> void:
 		tell("got", ["%s made. Press %d to hold it, click to use it." % [GD.TRAPS[what]["name"], (3 + GD.TRAP_ORDER.find(what)) % 10]], id)
 
 
+# ================================================================= looking after the vehicles
+## One piece of scrap's worth of mending. Scrap comes from your pack, or from the bench if it's parked at home.
+func _fix_car(id: int, v: Dictionary, cid: int) -> void:
+	var i: Dictionary = st["cars"][cid]
+	var full: float = V.stat(i["kind"], i["ups"])["hp"]
+	if i["hp"] >= full - 0.5:
+		return
+	if v["pack"]["scrap"] > 0:
+		v["pack"]["scrap"] -= 1
+	elif car_home(cid) and st["scrap"] > 0:
+		st["scrap"] -= 1
+	else:
+		tell("no", ["You need scrap to fix it"], id)
+		return
+	i["hp"] = minf(full, i["hp"] + full * float(V.ALL[i["kind"]]["fix"]) / 100.0)
+	sound("fix", i["pos"] + Vector3.UP, -2.0, randf_range(0.85, 1.1))
+	if not i["run"] and i["hp"] >= full * V.DRIVES_AT / 100.0:
+		i["run"] = true
+		tell("msg", ["The %s runs!" % V.ALL[i["kind"]]["name"], "good"])
+
+
+const BOOT := ["food", "water", "scrap", "medikit", "fuel"]
+
+static func boot_count(i: Dictionary) -> int:
+	var n := 0
+	for k: String in i["cargo"]:
+		n += int(i["cargo"][k])
+	return n
+
+
+## The back of a vehicle: at home everything goes straight into the bunker; otherwise put your things in, or take some out.
+func _boot(id: int, v: Dictionary, cid: int) -> void:
+	var i: Dictionary = st["cars"][cid]
+	var cargo: Dictionary = i["cargo"]
+	var pack: Dictionary = v["pack"]
+	if car_home(cid) and boot_count(i) > int(cargo.get("fuel", 0)):
+		var out := {}
+		for k: String in ["food", "water", "scrap", "medikit"]:
+			if int(cargo.get(k, 0)) > 0:
+				out[k] = cargo[k]
+				st["medikits" if k == "medikit" else k] += cargo[k]
+				cargo.erase(k)
+		sound("rummage", i["pos"] + Vector3.UP)
+		tell("msg", ["Unloaded into the bunker: %s" % list_items(out), "good"])
+		return
+	var room: int = int(V.ALL[i["kind"]]["hold"]) - boot_count(i)
+	var put := {}
+	for k: String in BOOT:
+		var n: int = mini(pack[k] - (1 if k == "medikit" else 0), room)
+		if n > 0:
+			pack[k] -= n
+			cargo[k] = int(cargo.get(k, 0)) + n
+			room -= n
+			put[k] = n
+	if not put.is_empty():
+		sound("rummage", i["pos"] + Vector3.UP)
+		tell("got", ["In the back: %s" % list_items(put)], id)
+	elif boot_count(i) > 0 and room > 0:
+		_give(id, v, cargo)
+	else:
+		tell("no", ["The back's full" if room <= 0 else "Nothing to put in"], id)
+
+
+func _upgrade(id: int, cid: int, up: String) -> void:
+	var i: Dictionary = st["cars"][cid]
+	if not up in V.ALL[i["kind"]]["fits"] or up in i["ups"]:
+		return
+	if not car_home(cid):
+		tell("no", ["Park it by the bunker first"], id)
+		return
+	var cost: int = V.UPGRADES[up]["cost"]
+	if st["scrap"] < cost:
+		tell("no", ["You need %d scrap" % cost], id)
+		return
+	st["scrap"] -= cost
+	var was: float = V.stat(i["kind"], i["ups"])["hp"]
+	i["ups"] = i["ups"] + [up]
+	var now := V.stat(i["kind"], i["ups"])
+	i["hp"] *= float(now["hp"]) / was
+	if up in ["mount", "nade"]:
+		i["ammo"] = V.GUNS[now["gun"]]["belt"]
+	sound("fix", Vector3(4.4, 1.1, -1.5))
+	tell("msg", ["%s fitted to the %s" % [V.UPGRADES[up]["name"], V.ALL[i["kind"]]["name"]], "good"])
+
+
+## The gun on a vehicle. arg = [from, direction, [uid, ...], where it landed]
+func _vehicle_shot(id: int, p: Player, arg: Variant) -> void:
+	var c := car_of(id)
+	if c == 0 or typeof(arg) != TYPE_ARRAY or arg.size() != 4 or typeof(arg[0]) != TYPE_VECTOR3 or typeof(arg[1]) != TYPE_VECTOR3 or typeof(arg[2]) != TYPE_ARRAY \
+			or typeof(arg[3]) != TYPE_VECTOR3 or not (arg[3] as Vector3).is_finite() or (arg[2] as Array).size() > 1:
+		return
+	var car: Car = cars[c]
+	var i: Dictionary = st["cars"][c]
+	if car.gun_seat() != p.seat or i["ammo"] <= 0:
+		return
+	var g: Dictionary = V.GUNS[car.d["gun"]]
+	var ok: float = _fire_budget.get(id, 0.0)
+	if _time < ok - 0.35:
+		return
+	_fire_budget[id] = maxf(ok, _time) + 60.0 / float(g["rpm"])
+	i["ammo"] -= 1
+	if g.has("wide"):
+		tell("boom", [arg[3]])
+		for f: Foe in foes_near(arg[3], float(g["wide"]) + 2.0):
+			var dist := maxf(0.0, f.global_position.distance_to(arg[3]) - f.radius)
+			if dist < float(g["wide"]):
+				f.take_hit(float(g["dmg"]) * (1.0 - 0.6 * dist / float(g["wide"])), 20.0, arg[3], id, 2)
+	else:
+		for u: Variant in arg[2]:
+			if typeof(u) == TYPE_INT and foes.has(u):
+				(foes[u] as Foe).take_hit(g["dmg"], 8.0, p.global_position, id, 2 if randf() < 0.4 else 0)
+	for uid: int in foes:
+		var m: Foe = foes[uid]
+		if m is Monster and m.mode == Monster.CALM and not m.leaving and not m.cave and m.global_position.distance_to(p.global_position) < 45.0:
+			m.goal = wander_point(p.global_position, 5.0)
+			m.rest = 0.0
+	for peer: int in _ready_peers:
+		if peer != id:
+			_ev.rpc_id(peer, "vshot", [c, arg[3]])
+	if id != multiplayer.get_unique_id():
+		_ev("vshot", [c, arg[3]])
+
+
 ## The gun as it is now, with what's been fitted.
 func gun_stats(g: String) -> Dictionary:
 	var fitted: Array = st["mods"].get(g, [])
@@ -1725,6 +2080,13 @@ func _ev(what: String, a: Array) -> void:
 			fx.zap(a[0])
 			Sfx.play3d("zap", a[0])
 		"blood": gore.blood(a[0], a[1], a[2], Gore.BLACK if a[3] else Gore.RED)
+		"slow":
+			if cars.has(a[0]):
+				(cars[a[0]] as Car).slow(a[1])
+				me.shake(0.7)
+		"vshot":
+			if cars.has(a[0]):
+				(cars[a[0]] as Car).fired(a[1])
 		"danger": fx.danger(a[0], a[1], a[2], a[3])
 		"bottle": fx.bottle(a[0], a[1], a[2], a[3])
 		"lit": fx.flare(a[0], GD.FLARE_TIME)
@@ -1777,6 +2139,10 @@ func _net_send(delta: float) -> void:
 		if _move_t <= 0.0 and me:
 			_move_t = 0.05
 			_c_move.rpc_id(1, me.to_net())
+			if me.riding != 0 and me.seat == 0:
+				var c := PackedFloat32Array()
+				(cars[me.riding] as Car).to_net(c)
+				_c_drive.rpc_id(1, c)
 		return
 	if _move_t <= 0.0:
 		_move_t = 0.066
@@ -1787,8 +2153,11 @@ func _net_send(delta: float) -> void:
 		var f := PackedFloat32Array()
 		for uid: int in foes:
 			(foes[uid] as Foe).to_net(f)
+		var c := PackedFloat32Array()
+		for id: int in cars:
+			(cars[id] as Car).to_net(c)
 		for id: int in _ready_peers:
-			_s_moves.rpc_id(id, a, f)
+			_s_moves.rpc_id(id, a, f, c)
 	if _send_t <= 0.0:
 		_send_t = 0.16
 		for id: int in _ready_peers:
@@ -1821,8 +2190,24 @@ func _c_move(a: PackedFloat32Array) -> void:
 		(people_nodes[id] as Player).apply_net(a, 0)
 
 
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
+func _c_drive(a: PackedFloat32Array) -> void:
+	if not host or a.size() != 7:
+		return
+	for v in a:
+		if not is_finite(v):
+			return
+	var id := int(a[0])
+	if cars.has(id) and (cars[id] as Car).driver() == multiplayer.get_remote_sender_id():
+		(cars[id] as Car).apply_net(Vector3(a[1], a[2], a[3]), a[4], a[5], a[6])
+
+
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _s_moves(a: PackedFloat32Array, f: PackedFloat32Array) -> void:
+func _s_moves(a: PackedFloat32Array, f: PackedFloat32Array, c: PackedFloat32Array) -> void:
+	for i in range(0, c.size() - 6, 7):
+		var id := int(c[i])
+		if cars.has(id) and not (cars[id] as Car).mine():
+			(cars[id] as Car).apply_net(Vector3(c[i + 1], c[i + 2], c[i + 3]), c[i + 4], c[i + 5], c[i + 6])
 	var n := Player.NET_SIZE + 1
 	for i in range(0, a.size() - n + 1, n):
 		var id := int(a[i])
@@ -1933,6 +2318,8 @@ func _load_save() -> void:
 	st["door_t"] = 0.0
 	st["won"] = false
 	st["boss"] = -1.0
+	for c: int in st["cars"]:
+		(st["cars"][c]["seats"] as Array).fill(0)
 	_loaded_packs = d["packs"]
 	for i: int in d["empty"]:
 		empty[i] = true

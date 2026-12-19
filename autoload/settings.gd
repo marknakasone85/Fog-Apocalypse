@@ -49,6 +49,7 @@ const BINDINGS := {
 	"ammo": {"keys": [KEY_B]},
 	"ping": {"keys": [KEY_Y], "mouse": [MOUSE_BUTTON_MIDDLE]},
 	"radio": {"keys": [KEY_TAB]},
+	"map": {"keys": [KEY_M]},
 	"next": {"mouse": [MOUSE_BUTTON_WHEEL_DOWN], "joy": [JOY_BUTTON_RIGHT_SHOULDER]},
 	"prev": {"mouse": [MOUSE_BUTTON_WHEEL_UP], "joy": [JOY_BUTTON_LEFT_SHOULDER]},
 	"help": {"keys": [KEY_H]},

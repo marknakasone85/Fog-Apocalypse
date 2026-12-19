@@ -2,6 +2,8 @@ shader_type spatial;
 // The ground: dead grass, cracked earth, ash. The road is drawn here too.
 render_mode diffuse_burley, specular_schlick_ggx;
 
+uniform vec4 roads[12];
+uniform int road_count = 0;
 uniform float road_z = 19.0;
 varying vec3 wpos;
 
@@ -42,13 +44,26 @@ void fragment() {
 	c = mix(c, vec3(0.018, 0.02, 0.016), pud * 0.9);
 	rough = mix(rough, 0.08, pud);
 	// the road runs along x
-	float wob = (noise(vec2(p.x * 0.4, 3.0)) - 0.5) * 0.5;
-	float rd = abs(p.y - road_z);
+	float wob = (noise(p * 0.4) - 0.5) * 0.5;
+	float rd = 1000.0;                // how far to the middle of the nearest road
+	float ra = 0.0;                   // and how far along it
+	for (int i = 0; i < road_count; i++) {
+		vec2 s0 = roads[i].xy;
+		vec2 dv = roads[i].zw - s0;
+		float len = length(dv);
+		vec2 u = dv / len;
+		float al = clamp(dot(p - s0, u), 0.0, len);
+		float d0 = length(p - s0 - u * al);
+		if (d0 < rd) {
+			rd = d0;
+			ra = al;
+		}
+	}
 	float road = 1.0 - smoothstep(3.6 + wob, 3.9 + wob, rd);
 	float crack = smoothstep(0.47, 0.5, abs(noise(p * 0.75) - 0.5) + 0.47) ;
 	float cr = 1.0 - smoothstep(0.0, 0.035, abs(noise(p * 0.8 + 9.0) - 0.5));
 	vec3 tar = vec3(0.045, 0.045, 0.047) * (0.7 + 0.5 * f) * (0.8 + 0.4 * a);
-	float dash = step(fract(p.x / 6.0), 0.5) * (1.0 - smoothstep(0.07, 0.1, rd)) * step(0.35, noise(p * 2.0));
+	float dash = step(fract(ra / 6.0), 0.5) * (1.0 - smoothstep(0.07, 0.1, rd)) * step(0.35, noise(p * 2.0));
 	float side = (1.0 - smoothstep(0.05, 0.08, abs(rd - 3.2))) * step(0.42, noise(p * 1.7 + 4.0));
 	tar = mix(tar, vec3(0.3, 0.28, 0.2), max(dash, side) * 0.7);
 	tar *= 1.0 - 0.65 * cr;

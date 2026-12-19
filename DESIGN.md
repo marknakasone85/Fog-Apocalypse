@@ -69,6 +69,18 @@ Claws tear people open or apart, with guts; a medikit still puts them back toget
 - Gun modifications, lights (flares, lamps, a torch you wind up), more weapons, mask details (cracks, dust, blood, a watch),
   **communications** (radio calls, marked spots, the bunker radio), **motion sensors, infrared optics, land mines**.
 
+## Vehicles and a bigger world (asked, 2026-12-19: "improvised vehicles that get you around... like the Goat War game...
+mount, dismount, and also upgrade... golf cart type things, ATVs, cars, Humvees, maybe a larger armored vehicle... running
+over monsters"; no tanks)
+- Five, all in `scripts/data/vehicles.gd`: golf cart, quad bike, old car, Humvee, and **the Ark** *(the name is filled in)*.
+  Found broken down, fixed with scrap, kept and saved where you park them.
+- *(filled in)* Fuel: the Gas Station gives four cans a day, more turn up in garages and car boots. The golf cart charges
+  itself at home and is silent; engines bring calm monsters over for a look.
+- Open ones leave you in reach of claws; in closed ones they hit the metal. The Ark (and a sealed cabin) has clean air.
+- *(filled in)* The world is about five times bigger: 24 places, a loop of roads, a map (M) that fills in as you explore.
+  The day is a bit longer (7 minutes) to make room for it.
+
 ## Ideas for later
+- Raiders in their own cars; something big enough to chase the Ark.
 - A trader's outpost to walk to. More kinds of raid. Weather: black rain, ash storms.
 - A vehicle, more kinds of monster, phones.

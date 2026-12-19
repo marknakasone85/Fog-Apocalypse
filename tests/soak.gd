@@ -31,6 +31,22 @@ func run() -> void:
 		if n % 25 == 0:
 			put(Vector3(-107, 0.05, -107))
 		v["pack"]["fire"] = 1
+		if n % 11 == 0:                       # somebody drives about, badly
+			var ids: Array = st["cars"].keys()
+			var id: int = ids[randi() % ids.size()]
+			st["cars"][id]["run"] = true
+			st["cars"][id]["hp"] = maxf(st["cars"][id]["hp"], 200.0)
+			st["cars"][id]["fuel"] = 50.0
+			put(st["cars"][id]["pos"] + Vector3(2.5, 0.1, 0))
+			game.do("ride", id)
+			Input.action_press("forward")
+			Input.action_press("left" if n % 2 == 0 else "right")
+			await wait(2.5)
+			Input.action_release("forward")
+			Input.action_release("left")
+			Input.action_release("right")
+			game.cars[id].speed = 0.0
+			game.do("leave")
 		game.do("throw", [game.me.cam.global_position, Vector3(randf_range(-1, 1), 0.2, randf_range(-1, 1))])
 		game.me.refill()
 		look_at(game.me.global_position + Vector3(randf_range(-5, 5), 1.5, randf_range(-5, 5)))

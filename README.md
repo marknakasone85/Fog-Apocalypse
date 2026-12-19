@@ -3,7 +3,7 @@
 ![The Mother, in her cave](screenshots/mother.jpg)
 
 The world is covered in nuclear fallout fog. You've got a bunker with **two windows and one door**, and things live
-in the fog. Scavenge by day, hold the door by night, and piece together what really happened at Station 9. Then go
+in the fog. Scavenge by day (on foot, or in whatever you can get running), hold the door by night, and piece together what really happened at Station 9. Then go
 and end it. First-person survival horror for **one to four players** on the same Wi-Fi.
 
 Made with [Godot](https://godotengine.org) 4.8. Every model, texture and sound is made by code: no asset packs, nothing
@@ -27,6 +27,10 @@ downloaded.
 <tr>
 <td><img src="screenshots/lights.jpg" width="100%" alt="Flare, lamp and motion sensor at night"><br><b>Lights, mines and motion sensors</b></td>
 <td><img src="screenshots/lab.jpg" width="100%" alt="The hidden lab"><br><b>Station 9:</b> where it all comes from</td>
+</tr>
+<tr>
+<td><img src="screenshots/drive.jpg" width="100%" alt="Driving an armed old car at a monster at dusk"><br><b>Wheels:</b> find them, fix them, arm them, run things over</td>
+<td><img src="screenshots/vehicles.jpg" width="100%" alt="Golf cart, quad bike, old car, Humvee and the Ark"><br><b>Golf cart, quad bike, old car, Humvee, and the Ark</b></td>
 </tr>
 </table>
 
@@ -56,6 +60,23 @@ and click that bunker in the list. Everybody needs the same version.
 - **The radio** tells you once a day what's coming, and every third day there's a supply drop.
 - **Army rounds** are rare, hit twice as hard (**B**), and are the money traders want.
 
+## Vehicles
+
+The valley is big: 24 places, a loop of roads, and question marks on the map (**M**) until you've been there. Five vehicles
+are out there, broken down. **Hold E** next to one to fix it with scrap, pour in fuel from the Gas Station or from cans you
+find, and drive.
+
+| | Seats | |
+|---|---|---|
+| **Golf Cart** | 4 | Slow and silent: monsters don't hear it. Charges itself at the bunker |
+| **Quad Bike** | 2 | Very quick, and no protection at all |
+| **Old Car** | 4 | Shoot out of the windows, and there's room in the back |
+| **Humvee** | 4 | Army steel with a machine gun on the roof |
+| **The Ark** | 4 | An eight-wheeled armoured truck. Nothing out there can stop it |
+
+Park one by the bunker and the workbench can fit ram bars, armour plates, a tuned engine, spotlights, a spare tank, a sealed
+cabin (no mask needed), a gun mount or a grenade launcher. Put what you find in the back, and unload it all at home.
+
 ## The workbench (made from scrap)
 
 | | |
@@ -84,6 +105,9 @@ that's making them. Then get ready, and go there.
 | **X** | knife | **T** | use a medikit on yourself |
 | **1 2** | guns | **3 to 9, 0** | traps and bombs |
 | **Y** or middle click | mark a spot for friends | **Tab** | radio a friend |
-| **H** | hide the keys | **Esc** | menu |
+| **M** | map | **Esc** | menu |
+| **H** | hide the keys | | |
+
+**Driving:** W A S D, **Space** handbrake, **F** headlights, **click** horn or gun, **C** change the view, **X** next free seat, **E** get out.
 
 The game saves itself every morning.

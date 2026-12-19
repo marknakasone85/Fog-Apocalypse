@@ -103,6 +103,8 @@ const SOUNDS := {
 	"smg": [0, 4, 32000, -5.0, 500.0, 6.0, 3500.0, "", 0.0],
 	"mg": [0, 4, 22050, -3.0, 900.0, 10.0, 3000.0, "", 0.0],
 	"sniper": [0, 3, 32000, -1.0, 1200.0, 18.0, 3000.0, "", 0.0],
+	"hmg": [0, 3, 22050, -2.0, 1300.0, 16.0, 2500.0, "", 0.0],
+	"gl": [0, 3, 22050, -2.0, 500.0, 10.0, 3000.0, "", 0.0],
 	# explosions
 	"explosion_small": [1, 3, 22050, -1.0, 1500.0, 25.0, 2500.0, "far_boom", 0.0],
 	"explosion": [1, 3, 22050, 0.0, 2500.0, 40.0, 2000.0, "far_boom", 0.0],
@@ -179,6 +181,10 @@ const SOUNDS := {
 	"stab": [4, 3, 22050, -4.0, 30.0, 3.0, 5000.0, "", 0.0],
 	"knock": [4, 1, 22050, 0.0, 60.0, 6.0, 4000.0, "", 0.0],
 	"ping": [4, 1, 22050, -8.0, 30.0, 3.0, 6000.0, "", 0.0],
+	"crash": [4, 3, 22050, 0.0, 180.0, 12.0, 3000.0, "", 0.1],
+	"thud": [4, 3, 22050, 0.0, 120.0, 10.0, 3000.0, "", 0.05],
+	"horn": [4, 1, 22050, 0.0, 250.0, 14.0, 3000.0, "", 0.0],
+	"starter": [4, 1, 22050, -4.0, 60.0, 6.0, 4000.0, "", 0.0],
 	"crank": [4, 3, 22050, -10.0, 30.0, 3.0, 6000.0, "", 0.0],
 	"wipe": [4, 2, 22050, -10.0, 30.0, 3.0, 6000.0, "", 0.0],
 	"glass": [4, 3, 32000, -6.0, 30.0, 3.0, 6000.0, "", 0.0],
@@ -519,6 +525,8 @@ func engine(kind: String) -> AudioStreamPlayer3D:
 	var p := ENGINE_VOICE.new()
 	p.name = "EngineSound_" + kind.validate_node_name()
 	p.bus = &"SFX"
+	if _silent:
+		return p
 	if not ENGINES.KINDS.has(kind):
 		_warn_once("engine:" + kind, "Sfx.engine(): unknown engine kind \"%s\" (silent)" % kind)
 		return p
@@ -545,7 +553,7 @@ func set_engine(player, rpm: float, load_amount: float) -> void:
 	if not is_instance_valid(player) or not (player is AudioStreamPlayer3D):
 		return
 	var p := player as AudioStreamPlayer3D
-	if p.get_script() != ENGINE_VOICE:
+	if _silent or p.get_script() != ENGINE_VOICE:
 		return
 	p.call("set_rpm_load", rpm, load_amount)
 
@@ -1039,6 +1047,8 @@ func _count(key: String) -> int:
 
 func _plan_jobs() -> void:
 	var keys: Array[String] = []
+	for kind: String in ["jeep", "wheeled", "turret"]:          # the vehicles (vehicles.gd "engine")
+		keys.append("eng:" + kind)
 	for k: String in SOUNDS:
 		if not _cache.has(k):           # (recorded sounds are already loaded)
 			keys.append(k)

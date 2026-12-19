@@ -6,6 +6,7 @@ const GD := preload("res://scripts/data/game_data.gd")
 const Kit := preload("res://scripts/game/kit.gd")
 const Bunker := preload("res://scripts/game/bunker.gd")
 const Cave := preload("res://scripts/game/cave.gd")
+const Vehicles := preload("res://scripts/data/vehicles.gd")
 const Gore := preload("res://scripts/game/gore.gd")
 const ROAD_Z := 19.0
 const H := 3.0                  # room height
@@ -17,12 +18,16 @@ var containers: Array = []      # {kind, pos, place, fixed}: things to search, i
 var kits: Array = []
 var env: Environment
 var sun: DirectionalLight3D
-var nav_region: NavigationRegion3D
 var nav_ready := false
 var _baked := false
+var _tiles_left := 0
 var rng := RandomNumberGenerator.new()
 var lightning := 0.0
 var _noise := FastNoiseLite.new()
+var _grass_mesh: Mesh
+var _grass_cells := {}          # squares of grass that exist so far (made as you get near them)
+var _ranged: Array = []         # things that aren't drawn far away (the fog hides them), until the ending
+var pumps := Vector3.ZERO       # the petrol pumps
 
 
 func build(sd: int, with_nav: bool) -> void:
@@ -161,6 +166,8 @@ func _clear_sky() -> float:
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 		sun.directional_shadow_max_distance = 130.0
+		for g: GeometryInstance3D in _ranged:
+			g.visibility_range_end = 0.0
 	sun.rotation = Vector3(deg_to_rad(-26.0), deg_to_rad(-35.0), 0)
 	sun.light_color = Color(1.0, 0.9, 0.72)
 	sun.light_energy = lerpf(0.6, 2.1, c)
@@ -185,13 +192,17 @@ func _ground() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Ground"
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(420, 420)
-	pm.subdivide_width = 8
-	pm.subdivide_depth = 8
+	pm.size = Vector2.ONE * (GD.HALF * 2.0 + 160.0)
+	pm.subdivide_width = 16
+	pm.subdivide_depth = 16
 	mi.mesh = pm
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/ground.gdshader")
-	m.set_shader_parameter("road_z", ROAD_Z)
+	var segs := PackedVector4Array()
+	for r: Array in GD.ROADS:
+		segs.append(Vector4(r[0].x, r[0].y, r[1].x, r[1].y))
+	m.set_shader_parameter("roads", segs)
+	m.set_shader_parameter("road_count", segs.size())
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -200,7 +211,7 @@ func _ground() -> void:
 	sb.collision_layer = 1
 	var cs := CollisionShape3D.new()
 	var bx := BoxShape3D.new()
-	bx.size = Vector3(420, 2, 420)
+	bx.size = Vector3(GD.HALF * 2.0 + 160.0, 2, GD.HALF * 2.0 + 160.0)
 	cs.shape = bx
 	cs.position.y = -1.0
 	sb.add_child(cs)
@@ -209,9 +220,9 @@ func _ground() -> void:
 		for ax in 2:
 			var w := CollisionShape3D.new()
 			var ws := BoxShape3D.new()
-			ws.size = Vector3(1, 12, 300) if ax == 0 else Vector3(300, 12, 1)
+			ws.size = Vector3(1, 12, GD.HALF * 2.0 + 4.0) if ax == 0 else Vector3(GD.HALF * 2.0 + 4.0, 12, 1)
 			w.shape = ws
-			w.position = Vector3(s * 132.0, 6, 0) if ax == 0 else Vector3(0, 6, s * 132.0)
+			w.position = Vector3(s * GD.HALF, 6, 0) if ax == 0 else Vector3(0, 6, s * GD.HALF)
 			sb.add_child(w)
 	add_child(sb)
 
@@ -264,7 +275,8 @@ func _place(p: Dictionary) -> void:
 	_roof(k, kind, w, d, high, col)
 	_inside(k, p, kind, hx - t, hz - t)
 	_sign(k, p, hz, high, dw)
-	k.done()
+	_extras(k, p, w, d, high)
+	_far(k.done())
 	kits.append(k)
 	# rooms are darker than outside
 	var probe := ReflectionProbe.new()
@@ -330,6 +342,7 @@ func _roof(k: Kit, kind: String, w: float, d: float, high: float, col: Color) ->
 			k.look(Vector3(0, high + 0.5, s * (d * 0.5 + 0.05)), Vector3(w + 0.3, 0.45, 0.2))
 			k.look(Vector3(s * (w * 0.5 + 0.05), high + 0.5, 0), Vector3(0.2, 0.45, d))
 	if kind == "gas":
+		pumps = k.spot(Vector3(0, 1.1, d * 0.5 + 6.2))
 		k.mat(Color(0.55, 0.18, 0.12), "metal", 0.6, 0.3)
 		k.solid(Vector3(0, 4.2, d * 0.5 + 5.5), Vector3(11, 0.4, 6))
 		for x: float in [-4.2, 4.2]:
@@ -623,46 +636,105 @@ func _car(k: Kit, at: Vector3, yaw: float, col: Color, place: String) -> void:
 		_add(k, "trunk", at + b * Vector3(0, 0.95, 2.1), place)
 
 
+## Wrecked cars along the roads, with things in their boots.
 func _cars() -> void:
-	var k := Kit.new(self, "Cars")
 	var cols := [Color(0.25, 0.3, 0.34), Color(0.36, 0.33, 0.28), Color(0.3, 0.12, 0.09), Color(0.2, 0.26, 0.2), Color(0.42, 0.4, 0.36), Color(0.16, 0.16, 0.18), Color(0.4, 0.34, 0.12)]
-	var at := [Vector3(13, 0, 17.4), Vector3(-34, 0, 21), Vector3(46, 0, 18), Vector3(-78, 0, 17.8), Vector3(88, 0, 20.6), Vector3(-9, 0, 62), Vector3(30, 0, -28)]
+	var at := [Vector3(13, 0, 17.4), Vector3(-34, 0, 21), Vector3(46, 0, 18), Vector3(-78, 0, 17.8), Vector3(88, 0, 20.6), Vector3(-9, 0, 62), Vector3(30, 0, -28),
+		Vector3(152, 0, -14), Vector3(148.4, 0, -118), Vector3(120, 0, -176), Vector3(8, 0, -188), Vector3(-92, 0, -190), Vector3(-208, 0, -120), Vector3(-214, 0, -20), Vector3(-161, 0, 70),
+		Vector3(-110, 0, 169.4), Vector3(10, 0, 166), Vector3(140, 0, 170), Vector3(181.6, 0, 60), Vector3(212, 0, 108), Vector3(214, 0, 102), Vector3(207, 0, 84), Vector3(215, 0, 92), Vector3(196, 0, 108)]
 	for i in at.size():
-		_car(k, at[i], rng.randf_range(0.9, 2.2) if i < 5 else rng.randf_range(0.0, 3.0), cols[i], "wrecked car")
-	k.done()
-	kits.append(k)
+		var k := Kit.new(self, "Wreck%d" % i)
+		_car(k, at[i], rng.randf_range(0.0, TAU), cols[i % cols.size()], "wrecked car")
+		_far(k.done())
+		kits.append(k)
+
+
+## Not drawn from far away: the fog hides it.
+func _far(g: GeometryInstance3D, dist := 115.0) -> void:
+	g.visibility_range_end = dist
+	_ranged.append(g)
 
 
 func _poles() -> void:
-	var k := Kit.new(self, "Poles")
-	var last := Vector3.ZERO
-	for i in 9:
-		var p := Vector3(-112 + i * 28, 0, ROAD_Z + 6.2)
-		var lean := rng.randf_range(-0.06, 0.06)
-		k.mat(Color(0.26, 0.21, 0.15), "planks", 0.95)
-		k.b.cyl(p, p + Vector3(lean * 8, 8, 0), 0.13, 8)
-		k.collide(p + Vector3(0, 2, 0), Vector3(0.3, 4, 0.3))
-		k.look(p + Vector3(lean * 7.4, 7.4, 0), Vector3(0.12, 0.12, 2.2))
-		var top := p + Vector3(lean * 7.4, 7.45, 0)
-		if i > 0 and i != 5:
-			k.mat(Color(0.03, 0.03, 0.03), "plain", 0.8)
-			for s: float in [-0.9, 0.9]:
-				var prev := last + Vector3(0, 0, s)
-				for j in 8:
-					var t := (j + 1) / 8.0
-					var q := last.lerp(top, t) + Vector3(0, -1.2 * 4.0 * t * (1.0 - t), s)
-					k.b.cyl(prev, q, 0.012, 4, false)
-					prev = q
-		last = top
-	k.done()
-	kits.append(k)
+	for e: Array in [[Vector3(-252, 0, ROAD_Z + 6.2), Vector3(28, 0, 0), 19, Vector3(0, 0, 1)], [Vector3(156.2, 0, -10), Vector3(0, 0, -28), 8, Vector3(1, 0, 0)], [Vector3(-166.2, 0, 34), Vector3(0, 0, 28), 5, Vector3(1, 0, 0)]]:
+		var last := Vector3.ZERO
+		var across: Vector3 = e[3]
+		for i in int(e[2]):
+			var k := Kit.new(self, "Pole")
+			var p: Vector3 = e[0] + e[1] * i
+			var lean := rng.randf_range(-0.06, 0.06)
+			var off := across.cross(Vector3.UP) * lean
+			k.mat(Color(0.26, 0.21, 0.15), "planks", 0.95)
+			k.b.cyl(p, p + off * 8.0 + Vector3(0, 8, 0), 0.13, 8)
+			k.collide(p + Vector3(0, 2, 0), Vector3(0.3, 4, 0.3))
+			var top := p + off * 7.4 + Vector3(0, 7.45, 0)
+			k.look(top, Vector3(0.12, 0.12, 0.12) + across * 2.1)
+			if i > 0 and i % 5 != 0:
+				k.mat(Color(0.03, 0.03, 0.03), "plain", 0.8)
+				for s: float in [-0.9, 0.9]:
+					var prev := last + across * s
+					for j in 8:
+						var t := (j + 1) / 8.0
+						var q := last.lerp(top, t) + Vector3(0, -4.8 * t * (1.0 - t), 0) + across * s
+						k.b.cyl(prev, q, 0.012, 4, false)
+						prev = q
+			last = top
+			_far(k.done())
+			kits.append(k)
+
+
+## What makes a place look like itself from the outside.
+func _extras(k: Kit, p: Dictionary, w: float, d: float, high: float) -> void:
+	match p["id"]:
+		"church":
+			k.mat(Color(0.6, 0.6, 0.56), "siding", 0.9)
+			k.look(Vector3(0, high + 3.6, d * 0.5 - 1.6), Vector3(3.0, 4.4, 3.0))
+			k.mat(Color(0.2, 0.18, 0.17), "planks", 0.9)
+			k.b.lathe_on(Vector3(0, high + 5.8, d * 0.5 - 1.6), Vector3.UP, PackedVector2Array([Vector2(2.3, 0), Vector2(0.05, 5.0)]), 4, false)
+			k.mat(Color(0.5, 0.48, 0.4), "plain", 0.6)
+			k.look(Vector3(0, high + 11.5, d * 0.5 - 1.6), Vector3(0.12, 1.6, 0.12))
+			k.look(Vector3(0, high + 11.8, d * 0.5 - 1.6), Vector3(0.8, 0.12, 0.12))
+		"mast":
+			k.mat(Color(0.5, 0.16, 0.12), "plain", 0.6, 0.4)
+			for i in 13:
+				var y := i * 2.6
+				var r := 1.5 - i * 0.09
+				for a in 4:
+					var u := Vector3(cos(a * PI * 0.5 + 0.78), 0, sin(a * PI * 0.5 + 0.78))
+					var v := Vector3(cos(a * PI * 0.5 + 2.35), 0, sin(a * PI * 0.5 + 2.35))
+					var o := Vector3(w * 0.5 + 4.0, 0, 0)
+					k.b.cyl(o + u * r + Vector3(0, y, 0), o + u * (r - 0.09) + Vector3(0, y + 2.6, 0), 0.06, 5, false)
+					k.b.cyl(o + u * r + Vector3(0, y, 0), o + v * (r - 0.09) + Vector3(0, y + 2.6, 0), 0.03, 4, false)
+			k.collide(Vector3(w * 0.5 + 4.0, 2, 0), Vector3(2.6, 4, 2.6))
+		"checkpoint", "depot":
+			for i in 4:                                    # concrete blocks and wire by the road
+				k.mat(Color(0.5, 0.5, 0.46), "concrete", 0.95)
+				k.solid(Vector3(-w * 0.5 - 1.5 + i * 3.4 - (i % 2) * 0.4, 0.45, d * 0.5 + 4.0 + (i % 2) * 0.8), Vector3(2.0, 0.9, 0.6))
+			k.mat(Color(0.3, 0.34, 0.22), "plain", 0.95)
+			k.look(Vector3(-w * 0.5 + 1.0, 3.0 + high * 0.4, d * 0.5 + 0.8), Vector3(0.08, 2.4, 0.08))
+		"golf":
+			for i in 3:
+				k.mat(Color(0.75, 0.74, 0.7), "plain", 0.8)
+				k.b.cyl(Vector3(-10.0 - i * 7.0, 0, 3.0 + i * 4.0), Vector3(-10.0 - i * 7.0, 2.2, 3.0 + i * 4.0), 0.02, 5)
+				k.mat(Color(0.6, 0.1, 0.08), "plain", 0.9)
+				k.look(Vector3(-9.8 - i * 7.0, 2.0, 3.0 + i * 4.0), Vector3(0.45, 0.3, 0.02))
+		"station":
+			for s: float in [-0.75, 0.75]:
+				k.mat(Color(0.3, 0.24, 0.2), "plain", 0.5, 0.7)
+				k.look(Vector3(0, 0.12, -d * 0.5 - 5.0 + s), Vector3(90, 0.12, 0.08))
+			for i in 60:
+				k.mat(Color(0.2, 0.16, 0.12), "planks", 0.95)
+				k.look(Vector3(-44 + i * 1.5, 0.04, -d * 0.5 - 5.0), Vector3(0.24, 0.1, 2.4))
 
 
 ## Is there room here (no building, road, path or bunker)?
 func _free(p: Vector2, gap: float) -> bool:
 	if Cave.near(p, 4.0):
 		return false
-	if absf(p.y - ROAD_Z) < 5.0 + gap * 0.3 or (absf(p.x) < 8.5 + gap and absf(p.y) < 8.0 + gap) or (absf(p.x) < 4.0 and p.y > 0.0 and p.y < ROAD_Z):
+	for r: Array in GD.ROADS:
+		if p.distance_to(Geometry2D.get_closest_point_to_segment(p, r[0], r[1])) < 5.0 + gap * 0.3:
+			return false
+	if (absf(p.x) < 8.5 + gap and absf(p.y) < 8.0 + gap) or (absf(p.x) < 4.0 and p.y > 0.0 and p.y < ROAD_Z):
 		return false
 	for q: Dictionary in GD.PLACES:
 		var c: Vector2 = q["pos"]
@@ -670,7 +742,12 @@ func _free(p: Vector2, gap: float) -> bool:
 		var r := (Vector2(s.y, s.x) if int(q["face"]) % 2 == 1 else s) * 0.5
 		if absf(p.x - c.x) < r.x + gap and absf(p.y - c.y) < r.y + gap:
 			return false
-	return not (p.distance_to(Vector2(64, 27)) < 9.0)           # the petrol pumps
+	if p.distance_to(Vector2(64, 27)) < 9.0:                    # the petrol pumps
+		return false
+	for c: Array in Vehicles.FOUND:                              # and where the vehicles are parked
+		if p.distance_to(c[1]) < 6.0 + gap:
+			return false
+	return true
 
 
 func _trees() -> void:
@@ -680,9 +757,9 @@ func _trees() -> void:
 	var spots: Array = [[], [], [], []]
 	var tries := 0
 	var n := 0
-	while n < 150 and tries < 3000:
+	while n < 520 and tries < 9000:
 		tries += 1
-		var p := Vector2(rng.randf_range(-126, 126), rng.randf_range(-126, 126))
+		var p := Vector2(rng.randf_range(-GD.HALF, GD.HALF), rng.randf_range(-GD.HALF, GD.HALF))
 		if not _free(p, 3.4) or _noise.get_noise_2dv(p) < -0.05:
 			continue
 		var s := rng.randf_range(0.75, 1.35)
@@ -694,8 +771,8 @@ func _trees() -> void:
 		_scatter(_tree_mesh(i), spots[i], "Trees%d" % i, false)
 	# rocks
 	var rocks: Array = []
-	for i in 90:
-		var p := Vector2(rng.randf_range(-126, 126), rng.randf_range(-126, 126))
+	for i in 300:
+		var p := Vector2(rng.randf_range(-GD.HALF, GD.HALF), rng.randf_range(-GD.HALF, GD.HALF))
 		if _free(p, 1.5):
 			rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.2, 0.7), rng.randf_range(0.15, 0.4), rng.randf_range(0.2, 0.7))), Vector3(p.x, 0.0, p.y)))
 	var rb := Kit.MM.MB.new()
@@ -735,20 +812,32 @@ func _branch(b, r: RandomNumberGenerator, at: Vector3, dir: Vector3, length: flo
 func _scatter(mesh: Mesh, at: Array, n: String, shadow: bool) -> void:
 	for i in mesh.get_surface_count():
 		mesh.surface_set_material(i, Kit.material())
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = at.size()
-	for i in at.size():
-		mm.set_instance_transform(i, at[i])
-	var mi := MultiMeshInstance3D.new()
-	mi.name = n
-	mi.multimesh = mm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	var cells := {}                          # in squares, so only the near ones are drawn
+	for t: Transform3D in at:
+		var c := Vector2i(floori(t.origin.x / 44.0), floori(t.origin.z / 44.0))
+		if not cells.has(c):
+			cells[c] = []
+		cells[c].append(t)
+	for c: Vector2i in cells:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = cells[c].size()
+		var mid := Vector3(c.x * 44.0 + 22.0, 0, c.y * 44.0 + 22.0)
+		for i in cells[c].size():
+			var t: Transform3D = cells[c][i]
+			t.origin -= mid
+			mm.set_instance_transform(i, t)
+		var mi := MultiMeshInstance3D.new()
+		mi.name = "%s_%d_%d" % [n, c.x, c.y]
+		mi.multimesh = mm
+		mi.position = mid
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_far(mi, 105.0)
 
 
-## Dry grass, in squares so far ones aren't drawn (the fog hides them anyway).
+## Dry grass, in squares that are only made when somebody gets near them.
 func _grass() -> void:
 	if Settings.quality == 0:
 		return
@@ -764,59 +853,109 @@ func _grass() -> void:
 		var side := Vector3(cos(a + 1.2), 0, sin(a + 1.2)) * 0.014
 		b.tri(o - side, o + side, o + lean, Vector3(side.z, 0.2, -side.x))
 		b.tri(o - side, o + side, o + lean, -Vector3(side.z, -0.2, -side.x))
-	var mesh := b.commit("grass")
-	mesh.surface_set_material(0, Kit.material())
-	var cell := 22.0
-	for cx in range(-6, 6):
-		for cz in range(-6, 6):
-			var at: Array = []
-			for i in 75 if Settings.quality == 1 else 130:
-				var p := Vector2((cx + r.randf()) * cell, (cz + r.randf()) * cell)
-				if _free(p, 0.2) and _noise.get_noise_2d(p.x * 3.0, p.y * 3.0) > -0.12:
-					at.append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.7, 1.5)), Vector3(p.x, 0, p.y)))
-			if at.is_empty():
-				continue
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = mesh
-			mm.instance_count = at.size()
-			for i in at.size():
-				mm.set_instance_transform(i, at[i])
-			var mi := MultiMeshInstance3D.new()
-			mi.multimesh = mm
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 60.0
-			add_child(mi)
+	_grass_mesh = b.commit("grass")
+	_grass_mesh.surface_set_material(0, Kit.material())
+
+
+const CELL := 22.0
+
+## Make the squares of grass round here (a few a frame, nearest first).
+func grow_grass(eye: Vector3, most := 1) -> void:
+	if _grass_mesh == null:
+		return
+	var here := Vector2i(floori(eye.x / CELL), floori(eye.z / CELL))
+	for ring in 4:
+		for cx in range(here.x - ring, here.x + ring + 1):
+			for cz in range(here.y - ring, here.y + ring + 1):
+				if maxi(absi(cx - here.x), absi(cz - here.y)) != ring or _grass_cells.has(Vector2i(cx, cz)):
+					continue
+				_grass_cells[Vector2i(cx, cz)] = true
+				_grass_cell(cx, cz)
+				most -= 1
+				if most <= 0:
+					return
+
+
+func _grass_cell(cx: int, cz: int) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = cx * 7919 + cz * 104729
+	var at: Array = []
+	for i in 70 if Settings.quality == 1 else 120:
+		var p := Vector2((cx + r.randf()) * CELL, (cz + r.randf()) * CELL)
+		if _noise.get_noise_2d(p.x * 3.0, p.y * 3.0) > -0.12 and _free(p, 0.2):
+			at.append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.7, 1.5)), Vector3(p.x - cx * CELL, 0, p.y - cz * CELL)))
+	if at.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _grass_mesh
+	mm.instance_count = at.size()
+	for i in at.size():
+		mm.set_instance_transform(i, at[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.position = Vector3(cx * CELL, 0, cz * CELL)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_far(mi, 70.0)
 
 
 # ---------------------------------------------------------------- the paths the monsters walk (host only)
 func _bake() -> void:
 	var src := NavigationMeshSourceGeometryData3D.new()
-	var e := 130.0
+	var e := GD.HALF - 1.0
 	src.add_faces(PackedVector3Array([Vector3(-e, 0, -e), Vector3(e, 0, -e), Vector3(e, 0, e), Vector3(-e, 0, -e), Vector3(e, 0, e), Vector3(-e, 0, e)]), Transform3D.IDENTITY)
 	bunker.kit.nav_faces(src)
 	for k: Kit in kits:
 		k.nav_faces(src)
 	src.add_faces(cave.faces, Transform3D.IDENTITY)
-	var nm := NavigationMesh.new()
-	nm.cell_size = 0.25
-	nm.cell_height = 0.1            # (fine enough that the stairs never turn into a wall)
-	nm.agent_radius = 0.5
-	nm.agent_height = 1.8
-	nm.agent_max_climb = 0.3
-	nm.agent_max_slope = 42.0
-	nm.region_min_size = 6.0
-	nm.edge_max_length = 12.0
-	nav_region = NavigationRegion3D.new()
-	nav_region.name = "Paths"
-	add_child(nav_region)
-	NavigationServer3D.bake_from_source_geometry_data_async(nm, src, func() -> void:
-		nav_region.set_deferred("navigation_mesh", nm)
-		set_deferred("_baked", true))
+	NavigationServer3D.map_set_use_async_iterations(get_world_3d().navigation_map, false)
+	NavigationServer3D.map_set_edge_connection_margin(get_world_3d().navigation_map, 0.5)
+	# the world in squares, baked in the background, the one round the bunker first
+	var size := 88.0
+	var tiles: Array = []
+	for i in range(-3, 4):
+		for j in range(-3, 4):
+			tiles.append(Vector2(i, j))
+	tiles.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.length_squared() < q.length_squared())
+	_tiles_left = tiles.size()
+	for c: Vector2 in tiles:
+		var nm := NavigationMesh.new()
+		nm.cell_size = 0.25
+		nm.cell_height = 0.1            # (fine enough that the stairs never turn into a wall)
+		nm.agent_radius = 0.5
+		nm.agent_height = 1.8
+		nm.agent_max_climb = 0.3
+		nm.agent_max_slope = 42.0
+		nm.region_min_size = 6.0
+		nm.edge_max_length = 12.0
+		nm.border_size = 2.0
+		nm.filter_baking_aabb = AABB(Vector3((c.x - 0.5) * size - 2.0, -3.0, (c.y - 0.5) * size - 2.0), Vector3(size + 4.0, 26.0, size + 4.0))
+		var reg := NavigationRegion3D.new()
+		reg.name = "Paths_%d_%d" % [int(c.x), int(c.y)]
+		add_child(reg)
+		NavigationServer3D.region_set_use_async_iterations(reg.get_rid(), false)      # (in the background they sometimes never arrive)
+		NavigationServer3D.bake_from_source_geometry_data_async(nm, src, _tile_done.bind(reg, nm))
+
+
+func _tile_done(reg: NavigationRegion3D, nm: NavigationMesh) -> void:
+	_tile_in.call_deferred(reg, nm)
+
+
+func _tile_in(reg: NavigationRegion3D, nm: NavigationMesh) -> void:
+	reg.navigation_mesh = nm
+	_tiles_left -= 1
+	_baked = true
+
+
+## Every square done (tests wait for this)?
+func all_paths() -> bool:
+	return nav_ready and _tiles_left <= 0
 
 
 ## The paths are ready once the map really answers.
 func _physics_process(_delta: float) -> void:
 	if _baked and not nav_ready:
-		nav_ready = not NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(0, 0, 8), Vector3(0, 0, 2), true).is_empty()
+		var p := NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(0, 0, 8), Vector3(0, 0, 2), true)
+		nav_ready = not p.is_empty() and p[-1].distance_to(Vector3(0, 0, 2)) < 1.0
 		set_physics_process(not nav_ready)

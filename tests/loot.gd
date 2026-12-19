@@ -5,7 +5,10 @@ func run() -> void:
 	var v: Dictionary = game.my()
 	var st: Dictionary = game.st
 	clear_foes()
-	check("there are abandoned buildings to search", GD.PLACES.size() == 12 and game.world.containers.size() > 40, game.world.containers.size())
+	while not game.world.all_paths():
+		await get_tree().physics_frame
+	await wait(0.5)
+	check("there are abandoned buildings to search", GD.PLACES.size() == 24 and game.world.containers.size() > 40, game.world.containers.size())
 	# every cupboard can be walked to from the bunker, and reached
 	var lost: Array = []
 	var walled: Array = []

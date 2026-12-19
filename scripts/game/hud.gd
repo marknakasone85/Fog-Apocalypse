@@ -6,6 +6,7 @@ const GD := preload("res://scripts/data/game_data.gd")
 const Ui := preload("res://scripts/game/ui.gd")
 const Bunker := preload("res://scripts/game/bunker.gd")
 const Cave := preload("res://scripts/game/cave.gd")
+const V := preload("res://scripts/data/vehicles.gd")
 const Story := preload("res://scripts/data/story.gd")
 
 const SAYINGS := ["Come here!", "Monsters!", "Raiders!", "I need a medikit!", "Shut the door!", "I found supplies", "Going outside", "Coming back in"]
@@ -18,6 +19,7 @@ var panel_kind := ""
 var _opened := 0.0
 var _msgs: Array = []           # [text, kind, time left]
 var _note := ["", true, 0.0]
+var map_on := false
 var _pings := {}                # peer id -> [where, seconds left]
 var _blips := 0
 var _beep_t := 0.0
@@ -101,6 +103,9 @@ func _process(delta: float) -> void:
 			close_panel()
 		else:
 			open_pause()
+	if Input.is_action_just_pressed("map") and panel == null:
+		map_on = not map_on
+		Sfx.play2d("ui_click")
 	if Input.is_action_just_pressed("help") and panel == null:
 		Settings.show_help = not Settings.show_help
 		Settings.save()
@@ -171,7 +176,10 @@ func _draw_all() -> void:
 			_draw_prompt(s, me)
 		_draw_todo(v, me)
 		_draw_you(s, v)
-		_draw_hands(s, v, me)
+		if me.riding != 0:
+			_draw_dash(s, me)
+		if me.hands_free():
+			_draw_hands(s, v, me)
 		_draw_watch(s, v, me)
 		if Settings.show_help:
 			_draw_keys(s)
@@ -179,11 +187,22 @@ func _draw_all() -> void:
 	_draw_boss(s)
 	_draw_story(s)
 	_draw_bunker(s)
+	if map_on and not v["dead"]:
+		_draw_map(s, me)
 	_draw_msgs(s)
 
 
 func _draw_cross(s: Vector2, me: Node3D) -> void:
 	var c := s * 0.5
+	if me.riding != 0 and not me.hands_free():
+		if me.seat == game.cars[me.riding].gun_seat():
+			for k in 4:
+				var dd := Vector2.RIGHT.rotated(PI * 0.25 + k * PI * 0.5)
+				face.draw_line(c + dd * 9, c + dd * 17, Color(1, 1, 1, 0.85), 2.5)
+			face.draw_circle(c, 2.0, Ui.RED)
+			if me.hit_mark > 0.0:
+				face.draw_arc(c, 13, 0, TAU, 24, Color(1, 1, 1, me.hit_mark), 2.5)
+		return
 	if me.gun() != "" and me._aim_f < 0.7:
 		var g: float = 5.0 + me.moving.length() * 1.6
 		var col := Color(1, 1, 1, 0.8)
@@ -248,6 +267,17 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 		return ["FIX THE DOOR!", "Stand by it and hold E", Ui.RED]
 	if v["on"] and not ins and game.counts_filters() and v["filter"] < 45.0 and v["pack"]["filter"] == 0:
 		return ["YOUR FILTER'S RUNNING OUT", "%d seconds of air. Get back to the bunker!" % int(v["filter"]), Ui.RED]
+	if me.riding != 0:
+		var i: Dictionary = s["cars"][me.riding]
+		var cd: Dictionary = game.cars[me.riding].d
+		if not i["run"]:
+			return ["IT'S BROKEN DOWN", "Get out (E) and fix it with scrap", Ui.RED]
+		if i["fuel"] <= 0.0:
+			return ["OUT OF FUEL", "Get out (E). The Gas Station has some; cans turn up in garages and car boots", Ui.RED]
+		if i["fuel"] < 15.0:
+			return ["LOW ON FUEL", "%d%% left" % int(i["fuel"]), Ui.AMBER]
+		if i["hp"] < float(cd["hp"]) * 0.25:
+			return ["IT'S FALLING APART", "Stop and fix it before it breaks down", Ui.AMBER]
 	if s["door_t"] > 0.0 and ins:
 		var left := maxf(0.0, GD.DOOR_LIMIT - s["door_t"])
 		return ["SHUT THE DOOR!", "The fog gets in in %d s" % ceili(left) if left > 0.0 else "The fog is coming in!", Ui.RED if left < 6.0 else Ui.AMBER]
@@ -294,6 +324,11 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 		return ["WIPE YOUR MASK", "Press Z", Ui.INK]
 	if me.light_on and me.battery < 30.0:
 		return ["YOUR TORCH IS DYING", "Hold F to wind it up", Ui.AMBER]
+	if me.riding == 0 and not ins and p0["scrap"] >= 4:
+		for c: int in game.cars:
+			var i: Dictionary = s["cars"][c]
+			if not i["run"] and me.global_position.distance_to(i["pos"]) < 22.0:
+				return ["YOU COULD FIX THAT", "%s: hold E next to it, it takes scrap" % V.ALL[i["kind"]]["name"], Ui.ACID]
 	if h > 18.5 and not ins:
 		return ["NIGHT IS COMING", "Go back to the bunker", Ui.AMBER]
 	if not v["has"]:
@@ -314,6 +349,8 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 		return ["LISTEN TO THE RADIO", "It's on the small table by the door. It knows what's coming today", Ui.INK]
 	if ins and p["food"] + p["water"] > 0:
 		return ["PUT YOUR FOOD AND WATER AWAY", "On the shelves upstairs", Ui.INK]
+	if me.riding != 0 and not s["cars"][me.riding]["cargo"].is_empty() and game.car_home(me.riding):
+		return ["UNLOAD", "Get out (E) and press E at the back of it", Ui.ACID]
 	if ins and s["scrap"] + p["scrap"] >= 7 and game.traps.is_empty() and p["turret"] + p["lure"] + p["shock"] == 0:
 		return ["MAKE A TRAP", "At the workbench, before it gets dark", Ui.INK]
 	if s["cave"] or (game.intel_step() >= 2 and h < 17.0):
@@ -397,7 +434,7 @@ func _draw_you(s: Vector2, v: Dictionary) -> void:
 	_bar(Vector2(32, y + 72), 190, "Water", v["water"], Color(0.3, 0.6, 0.85))
 	var p: Dictionary = v["pack"]
 	var items: PackedStringArray = []
-	for k: Array in [["food", "food"], ["water", "water"], ["scrap", "scrap"], ["medikit", "medikit"], ["mask", "spare mask"], ["intel", "INTEL"], ["mil", "army rounds"], ["flare", "flares"]]:
+	for k: Array in [["food", "food"], ["water", "water"], ["scrap", "scrap"], ["medikit", "medikit"], ["mask", "spare mask"], ["intel", "INTEL"], ["mil", "army rounds"], ["flare", "flares"], ["fuel", "fuel"]]:
 		if p[k[0]] > 0:
 			items.append("%d %s" % [p[k[0]], k[1]])
 	_text(Vector2(32, y + 116), "Pack: " + (", ".join(items) if items.size() > 0 else "empty"), 17, Ui.DIM if items.is_empty() else Ui.INK)
@@ -433,12 +470,12 @@ func _draw_hands(s: Vector2, v: Dictionary, me: Node3D) -> void:
 
 
 func _draw_keys(s: Vector2) -> void:
-	var k := [["E", "use"], ["G", "gas mask"], ["V", "night vision / thermal"], ["F", "torch (hold: wind it up)"], ["X", "knife"], ["N", "throw a flare"], ["Z", "wipe your mask"], ["Q", "eat or drink"], ["T", "use a medikit"], ["R", "reload"], ["B", "army rounds"], ["Tab", "radio a friend"], ["Y", "mark a spot"], ["C", "crouch"], ["H", "hide this"]]
+	var k := [["W S", "drive, brake, reverse"], ["A D", "steer"], ["Space", "handbrake"], ["F", "headlights"], ["Click", "horn, or the gun"], ["C", "change the view"], ["X", "next free seat"], ["E", "get out"], ["M", "map"], ["V", "night vision / thermal"], ["G", "gas mask"], ["H", "hide this"]] if game.me.riding != 0 else [["M", "map"], ["E", "use"], ["G", "gas mask"], ["V", "night vision / thermal"], ["F", "torch (hold: wind it up)"], ["X", "knife"], ["N", "throw a flare"], ["Z", "wipe your mask"], ["Q", "eat or drink"], ["T", "use a medikit"], ["R", "reload"], ["B", "army rounds"], ["Tab", "radio a friend"], ["Y", "mark a spot"], ["C", "crouch"], ["H", "hide this"]]
 	var y := s.y * 0.5 - k.size() * 10.5
 	_box(Rect2(20, y - 20, 236, k.size() * 21 + 12), Color(0.03, 0.04, 0.03, 0.35))
 	for e: Array in k:
 		_text(Vector2(30, y), e[0], 14, Ui.ACID)
-		_text(Vector2(70, y), e[1], 14, Ui.INK)
+		_text(Vector2(76, y), e[1], 14, Ui.INK)
 		y += 21.0
 
 
@@ -477,6 +514,12 @@ func _draw_compass(s: Vector2, me: Node3D) -> void:
 		var to := Vector3(Cave.MOUTH.x, 0, Cave.MOUTH.y) - here
 		if not Cave.inside(here):
 			put.call(to, "THE CAVE %d m" % int(to.length()), Ui.RED, 18, 127.0)
+	if me.riding == 0 and not me.inside():
+		for c: int in game.cars:
+			var i: Dictionary = game.st["cars"][c]
+			var to: Vector3 = i["pos"] - here
+			if i["run"] and i.get("used", false) and to.length() > 7.0 and to.length() < 160.0:
+				put.call(to, "%s %d m" % [V.ALL[i["kind"]]["name"], int(to.length())], Ui.BLUE, 15, 165.0)
 	if (game.st["drop"] as Vector3) != Vector3.ZERO:
 		put.call(game.st["drop"] - here, "SUPPLY DROP %d m" % int(here.distance_to(game.st["drop"])), Ui.BLUE, 17, 146.0)
 	for uid: int in game.traps:
@@ -511,6 +554,84 @@ func _draw_bunker(s: Vector2) -> void:
 	_text(Vector2(x + 14, 176), "Workbench: %d scrap" % st["scrap"], 18, Ui.INK)
 	var step: int = game.intel_step()
 	_text(Vector2(x + 14, 200), "Intel: %d / %d" % [st["intel"], game.intel_goal(mini(step + 1, 3))] if step < 3 else "Intel: complete", 18, Ui.ACID)
+
+
+## The dashboard.
+func _draw_dash(s: Vector2, me: Node3D) -> void:
+	var c: Node3D = game.cars[me.riding]
+	var i: Dictionary = c.info()
+	var x := s.x - 330.0
+	var y := s.y - (270.0 if me.hands_free() else 176.0)
+	_box(Rect2(x, y, 310, 156 if not me.hands_free() else 136))
+	_text(Vector2(x + 14, y + 28), V.ALL[c.kind]["name"], 22, Ui.ACID)
+	_text(Vector2(x + 296, y + 34), "%d" % int(absf(c.speed) * 3.6), 34, Ui.INK, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(Vector2(x + 296, y + 50), "km/h", 13, Ui.DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_bar(Vector2(x + 14, y + 44), 130, "Health", i["hp"] / float(c.d["hp"]) * 100.0, Color(0.55, 0.6, 0.65))
+	_bar(Vector2(x + 14, y + 66), 130, "Battery" if c.kind == "golf" else "Fuel", i["fuel"], Color(0.85, 0.6, 0.2))
+	var names: PackedStringArray = []
+	for k in (i["seats"] as Array).size():
+		var who: int = i["seats"][k]
+		var what := "driver" if k == 0 else ("gun" if k == c.gun_seat() else "seat %d" % (k + 1))
+		names.append("%s: %s" % [what, Net.player_name(who) if who != 0 else "-"])
+	_text(Vector2(x + 14, y + 106), "   ".join(names.slice(0, 2)), 14, Ui.INK)
+	if names.size() > 2:
+		_text(Vector2(x + 14, y + 124), "   ".join(names.slice(2)), 14, Ui.INK)
+	if c.d["gun"] != "" and not me.hands_free():
+		_text(Vector2(x + 14, y + 146), "%s: %d" % [V.GUNS[c.d["gun"]]["name"], i["ammo"]], 16, Ui.AMBER if i["ammo"] > 0 else Ui.RED)
+
+
+## M: the map. Places you haven't been to are question marks.
+func _draw_map(s: Vector2, me: Node3D) -> void:
+	var size := minf(s.y * 0.74, 720.0)
+	var o := s * 0.5 - Vector2.ONE * size * 0.5 + Vector2(0, 26)
+	face.draw_rect(Rect2(o - Vector2.ONE * 14, Vector2.ONE * (size + 28)), Color(0.1, 0.09, 0.06, 0.94))
+	face.draw_rect(Rect2(o, Vector2.ONE * size), Color(0.3, 0.28, 0.2, 0.95))
+	var at := func(x: float, z: float) -> Vector2: return o + Vector2(x + GD.HALF, z + GD.HALF) / (GD.HALF * 2.0) * size
+	for i in range(1, 6):
+		face.draw_line(o + Vector2(size * i / 6.0, 0), o + Vector2(size * i / 6.0, size), Color(0, 0, 0, 0.08), 1.0)
+		face.draw_line(o + Vector2(0, size * i / 6.0), o + Vector2(size, size * i / 6.0), Color(0, 0, 0, 0.08), 1.0)
+	for r: Array in GD.ROADS:
+		face.draw_line(at.call(r[0].x, r[0].y), at.call(r[1].x, r[1].y), Color(0.16, 0.15, 0.12), 6.0)
+		face.draw_line(at.call(r[0].x, r[0].y), at.call(r[1].x, r[1].y), Color(0.48, 0.45, 0.34), 3.0)
+	var taken: Array = []                    # names don't sit on top of each other
+	for p: Dictionary in GD.PLACES:
+		var q: Vector2 = at.call(p["pos"].x, p["pos"].y)
+		if game.st["seen"].has(p["id"]):
+			face.draw_rect(Rect2(q - Vector2(5, 5), Vector2(10, 10)), Color(0.85, 0.82, 0.66))
+			var wide := _font.get_string_size(p["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			for dy: float in [-9.0, 20.0, -24.0, 35.0, 50.0]:
+				var r := Rect2(q.x - wide * 0.5, q.y + dy - 12.0, wide, 14.0)
+				if taken.all(func(o: Rect2) -> bool: return not o.intersects(r)):
+					taken.append(r)
+					_text(q + Vector2(0, dy), p["name"], 14, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
+					break
+		else:
+			_text(q + Vector2(0, 7), "?", 22, Color(0.95, 0.85, 0.5, 0.9), HORIZONTAL_ALIGNMENT_CENTER)
+	if game.intel_step() >= 2 or game.st["cave"]:
+		var q: Vector2 = at.call(-108.0, -108.0)
+		face.draw_arc(q, 15, 0, TAU, 28, Ui.RED, 3.5)
+		_text(q + Vector2(0, -20), "THE CAVE", 15, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
+	if (game.st["drop"] as Vector3) != Vector3.ZERO:
+		var q: Vector2 = at.call(game.st["drop"].x, game.st["drop"].z)
+		face.draw_circle(q, 6, Ui.BLUE)
+		_text(q + Vector2(0, -10), "SUPPLIES", 14, Ui.BLUE, HORIZONTAL_ALIGNMENT_CENTER)
+	for c: int in game.st["cars"]:
+		var i: Dictionary = game.st["cars"][c]
+		if i.get("seen", false):
+			var q: Vector2 = at.call(i["pos"].x, i["pos"].z)
+			face.draw_circle(q, 5, Color(0.2, 0.5, 0.75) if i["run"] else Color(0.35, 0.35, 0.35))
+			_text(q + Vector2(0, 19), V.ALL[i["kind"]]["name"], 13, Ui.BLUE if i["run"] else Ui.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	var b: Vector2 = at.call(0.0, 0.0)
+	face.draw_rect(Rect2(b - Vector2(7, 7), Vector2(14, 14)), Ui.ACID)
+	_text(b + Vector2(0, -12), "BUNKER", 15, Ui.ACID, HORIZONTAL_ALIGNMENT_CENTER)
+	for id: int in game.people_nodes:
+		var p: Node3D = game.people_nodes[id]
+		var q: Vector2 = at.call(p.global_position.x, p.global_position.z)
+		var f := Vector2(-sin(p.yaw), -cos(p.yaw))
+		var col: Color = Color.WHITE if p == me else GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.3)
+		face.draw_colored_polygon(PackedVector2Array([q + f * 13, q + f.rotated(2.5) * 9, q + f.rotated(-2.5) * 9]), col)
+	_text(o + Vector2(8, 22), "N", 20, Ui.INK)
+	_text(o + Vector2(size * 0.5, size + 9), "M: put the map away", 14, Ui.DIM, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## A watch on your wrist: how long until it changes, and the filter on Hard.
@@ -642,8 +763,8 @@ func close_panel() -> void:
 func open_bench(tab := "Traps") -> void:
 	var rows: Array = []
 	var tabs: Array = []
-	for t: String in ["Traps", "Gear", "Guns"]:
-		var b := Ui.button(t, func() -> void: open_bench(t), 150)
+	for t: String in ["Traps", "Gear", "Guns", "Vehicles"]:
+		var b := Ui.button(t, func() -> void: open_bench(t), 128)
 		if t == tab:
 			b.add_theme_color_override("font_color", Ui.ACID)
 		tabs.append(b)
@@ -672,6 +793,17 @@ func open_bench(tab := "Traps") -> void:
 		add.call(["make", "mask"], "Gas mask", GD.MASK_COST, "For a friend who hasn't got one. It goes on the hook by the door.")
 		if game.counts_filters():
 			add.call(["make", "filter"], "Filter", 2, "Five more minutes of clean air. They change by themselves.")
+	elif tab == "Vehicles":
+		var none := true
+		for c: int in game.st["cars"]:
+			var i: Dictionary = game.st["cars"][c]
+			if not game.car_home(c):
+				continue
+			none = false
+			rows.append(Ui.label("%s   (%d%% health, %d%% fuel)" % [V.ALL[i["kind"]]["name"], int(i["hp"] / float(V.stat(i["kind"], i["ups"])["hp"]) * 100.0), int(i["fuel"])], 24, Ui.INK))
+			for u: String in V.ALL[i["kind"]]["fits"]:
+				add.call(["carup", [c, u]], V.UPGRADES[u]["name"], V.UPGRADES[u]["cost"], V.UPGRADES[u]["info"], u in i["ups"])
+		rows.append(Ui.label("Park a vehicle by the bunker to work on it. There's an old car by the Garage, a quad bike at the Farmhouse, and better things further out." if none else "Fix them outside: hold E next to them. At home it can use the scrap on this bench.", 17, Ui.DIM, 880))
 	else:
 		var any := false
 		for g: String in game.me.guns:
@@ -691,7 +823,7 @@ func open_bench(tab := "Traps") -> void:
 	sc.custom_minimum_size = Vector2(900, minf(700, 120 + rows.size() * 57))
 	sc.add_child(box)
 	_open("bench", sc)
-	var state := func() -> String: return "%d %s %s" % [game.st["vision"], str(game.st["mods"]), str(game.st["flamer"])]
+	var state := func() -> String: return "%d %s %s" % [game.st["vision"], str(game.st["mods"]) + str(game.st["cars"].values().map(func(i: Dictionary) -> int: return (i["ups"] as Array).size())), str(game.st["flamer"])]
 	var seen := [state.call()]
 	_every(0.15, func() -> void:
 		scrap.text = "You have %d scrap" % game.st["scrap"]

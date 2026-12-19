@@ -6,6 +6,7 @@ extends Node3D
 const Kit := preload("res://scripts/game/kit.gd")
 const LO := -130.0
 const HI := -70.0
+const BACK := -150.0              # where the hill ends on the far side
 const MOUTH := Vector2(-75, -75)
 const OUT := Vector2(0.7071, 0.7071)
 const DEN := Vector3(-110, 0, -110)         # the middle of the chamber
@@ -49,7 +50,7 @@ static func inside(p: Vector3) -> bool:
 
 ## Is this point under, on or right by the hill (so nothing else gets built there)?
 static func near(p: Vector2, gap := 0.0) -> bool:
-	return p.x < HI + gap and p.y < HI + gap
+	return p.x < HI + gap and p.y < HI + gap and p.x > BACK - gap and p.y > BACK - gap
 
 
 func roof(x: float, z: float) -> float:
@@ -67,7 +68,7 @@ func roof(x: float, z: float) -> float:
 
 
 func hill(x: float, z: float) -> float:
-	var e := minf(minf(HI - x, HI - z), minf(x - LO, z - LO) + 6.0)
+	var e := minf(minf(HI - x, HI - z), minf(x - BACK, z - BACK))
 	var h := 16.0 * smoothstep(-0.5, 15.0, e) + noise.get_noise_2d(x * 2.2, z * 2.2) * 4.5 * smoothstep(0.0, 6.0, e) - 0.15
 	return maxf(h, roof(x, z) + 1.1) if roof(x, z) > 0.3 else h
 
@@ -86,29 +87,29 @@ func build() -> void:
 func _land() -> void:
 	var b := Kit.MM.MB.new()
 	b.dirt = 0.0
-	var n := int(HI - LO)
+	var n := int(HI - BACK)
 	var r := {}
 	var h := {}
 	for i in n + 1:
 		for j in n + 1:
-			var x := LO + i
-			var z := LO + j
+			var x := BACK + i
+			var z := BACK + j
 			r[Vector2i(i, j)] = roof(x, z)
 			h[Vector2i(i, j)] = hill(x, z)
 	for i in n:
 		for j in n:
 			var c: Array = [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]
-			var mid := Vector2(LO + i + 0.5, LO + j + 0.5)
+			var mid := Vector2(BACK + i + 0.5, BACK + j + 0.5)
 			var hole := (mid - MOUTH).dot(OUT) > -0.4 and absf((mid - MOUTH).dot(OUT.orthogonal())) < 4.6
 			var up: Array = []
 			var dn: Array = []
 			var any := false
 			var cut := false                # at the mouth the roof just stops, so you can walk in
 			for q: Vector2i in c:
-				up.append(Vector3(LO + q.x, h[q], LO + q.y))
-				dn.append(Vector3(LO + q.x, maxf(r[q], -0.25) if r[q] > 0.0 else -0.25, LO + q.y))
+				up.append(Vector3(BACK + q.x, h[q], BACK + q.y))
+				dn.append(Vector3(BACK + q.x, maxf(r[q], -0.25) if r[q] > 0.0 else -0.25, BACK + q.y))
 				any = any or r[q] > 0.0
-				cut = cut or (Vector2(LO + q.x, LO + q.y) - MOUTH).dot(OUT) > 0.6
+				cut = cut or (Vector2(BACK + q.x, BACK + q.y) - MOUTH).dot(OUT) > 0.6
 			if not hole:
 				var top: float = (up[0].y + up[2].y) * 0.5
 				b.raw(Color(0.24, 0.23, 0.19).lerp(Color(0.2, 0.19, 0.11), clampf(1.0 - top / 9.0, 0.0, 1.0)), 0.95)

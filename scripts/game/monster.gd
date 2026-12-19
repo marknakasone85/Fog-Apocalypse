@@ -117,7 +117,7 @@ func _runner() -> Node3D:
 		var to: Vector3 = global_position - p.global_position
 		to.y = 0.0
 		var dist := to.length()
-		if dist > GD.RUN_NOTICE or p.inside():
+		if dist > GD.RUN_NOTICE or p.inside() or p.riding != 0:
 			continue
 		var v: Vector3 = p.moving
 		v.y = 0.0
@@ -181,7 +181,8 @@ func _hunt(delta: float) -> void:
 		return
 	var flat := Vector2(at.x - global_position.x, at.z - global_position.z).length()
 	var gap := absf(at.y - global_position.y)
-	if flat < float(d["reach"]) * 0.85 and gap < 1.6:
+	var body: float = prey.girth() if prey.has_method("girth") else 0.0        # (they're sitting in something)
+	if flat < float(d["reach"]) * 0.85 + body and gap < 2.4:
 		step(Vector3.ZERO, delta)
 		face(at - global_position, delta, 10.0)
 		_swing_at(prey)
@@ -245,7 +246,7 @@ func _land_hit() -> void:
 	if not is_instance_valid(_hit_what):
 		return
 	var p: Node3D = _hit_what
-	if global_position.distance_to(p.global_position) < float(d["reach"]) + 0.5 and (mode == HUNT):
+	if global_position.distance_to(p.global_position) < float(d["reach"]) + 0.5 + (p.girth() if p.has_method("girth") else 0.0) and (mode == HUNT):
 		game.hurt_person(p, d["hit"], global_position, "a " + str(d["name"]), 2 if kind == "brute" or randf() < 0.4 else 1)
 
 
