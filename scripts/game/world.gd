@@ -94,8 +94,8 @@ static func daylight(hour: float) -> float:
 	return smoothstep(5.2, 7.2, hour) * (1.0 - smoothstep(18.8, 20.6, hour))
 
 
-## hour 0..24; vision 0 eyes, 1 night vision, 2 thermal; sees = how far the scope sees; far = extra thick (map edge)
-func show_time(hour: float, vision: int, sees: float, edge: float, _delta: float) -> float:
+## room: how much fog is in the room you're in. hour 0..24; vision 0 eyes, 1 night vision, 2 thermal; sees = how far the scope sees; far = extra thick (map edge)
+func show_time(hour: float, vision: int, sees: float, edge: float, _delta: float, room := 0.0) -> float:
 	if clear > 0.0:
 		return _clear_sky()
 	var d := daylight(hour)
@@ -126,7 +126,9 @@ func show_time(hour: float, vision: int, sees: float, edge: float, _delta: float
 		env.volumetric_fog_emission_energy = lerpf(0.2, 0.34, d) if vision != 2 else 0.03
 	else:
 		env.fog_light_color = fogc * 0.7
-		env.fog_depth_end = clampf(2.3 / density, 12.0, 90.0)
+		# (Low has no real fog in the rooms, so when it gets into the bunker this has to show it)
+		env.fog_depth_begin = lerpf(8.0, 0.3, room)
+		env.fog_depth_end = lerpf(clampf(2.3 / density, 12.0, 90.0), 9.0, room)
 	return density
 
 

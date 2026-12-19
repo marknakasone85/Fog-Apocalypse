@@ -26,7 +26,7 @@ func _init() -> void:
 func start(g: Node, id: int, at: Vector3, is_puppet: bool) -> void:
 	radius = 2.3
 	height = 5.2
-	max_hp = GD.MOTHER["hp"] * (1.0 + 0.45 * (maxi(1, g.vit.size()) - 1)) * {"easy": 0.6, "normal": 1.0, "hard": 1.35}[Net.cfg["difficulty"]]
+	max_hp = GD.MOTHER["hp"] * (1.0 + 0.45 * (maxi(1, g.vit.size()) - 1)) * {"easy": 0.6, "normal": 1.0, "hard": 1.15}[Net.cfg["difficulty"]]
 	hp = max_hp
 	setup(g, id, "mother", at, is_puppet)
 	yaw = atan2(-1.0, -1.0)                       # she looks at the way in

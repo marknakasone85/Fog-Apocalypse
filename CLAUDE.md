@@ -36,7 +36,8 @@ sends. The world is never sent: both sides build it from `cfg.seed`, so building
 
 ## Testing
 - `tests/run.sh` plays the game by script and checks every rule, all at once, about a minute; `tests/run.sh night traps`
-  for some. `tests/together.sh`: two copies playing together. Add a check when you add a rule.
+  for some. `tests/together.sh`: two copies playing together. `tests/party.sh`: four, and the host quits. `--test=hard
+  --difficulty=hard`: filters, and how long the Mother takes. Add a check when you add a rule.
 - `tests/shots.sh <folder> [names]`: pictures, in a window that doesn't take the keyboard or mouse. `--test=perf` (with
   `--shots=/tmp`): what each effect costs. `--test=balance --day=N --difficulty=hard`: how long the door holds alone.
   `--test=soak --speed=6 --day=3`: three days fast.

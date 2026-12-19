@@ -228,7 +228,7 @@ func _show_world(delta: float) -> void:
 		world.cave.open_up()
 	if not st["mother"] and world.cave.curtain:
 		world.cave.open_lab()
-	density = world.show_time(st["hour"], vision, sees, edge, delta)
+	density = world.show_time(st["hour"], vision, sees, edge, delta, st["fog"] if me and me.inside() else 0.0)
 	b.show_state({"door_open": st["door_open"], "door_hp": st["door_hp"], "broken": st["broken"], "shut": st["shut"], "fog": st["fog"], "food": st["food"],
 		"water": st["water"], "masks": st["masks"], "medikits": st["medikits"], "intel": st["intel"] * 9 / maxi(1, intel_goal(3)), "flamer": st["flamer"], "night": 1.0 - World.daylight(st["hour"]),
 		"density": density, "warn": st["door_t"] > 5.0}, delta)

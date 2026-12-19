@@ -117,7 +117,7 @@ const CHARGE_R := 6.5
 const FIRE_TIME := 8.0
 const FIRE_R := 2.8
 const FIRE_DPS := 26.0
-const MOTHER := {"name": "The Mother", "hp": 9000.0, "slam": 38.0, "slam_r": 2.5, "spit": 16.0}
+const MOTHER := {"name": "The Mother", "hp": 8200.0, "slam": 29.0, "slam_r": 2.4, "spit": 12.0}
 const EGG_HP := 70.0
 
 const RAIDER := {"hp": 110.0, "walk": 2.6, "run": 4.4, "radius": 0.35, "height": 1.8, "door": 1.3}
