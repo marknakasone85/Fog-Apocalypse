@@ -1,0 +1,289 @@
+extends Node3D
+## The main menu, with the bunker sitting in the fog behind it.
+
+const GD := preload("res://scripts/data/game_data.gd")
+const Ui := preload("res://scripts/game/ui.gd")
+const World := preload("res://scripts/game/world.gd")
+const Monster := preload("res://scripts/game/monster_model.gd")
+const People := preload("res://scripts/game/people.gd")
+
+var world: World
+var cam: Camera3D
+var ui: CanvasLayer
+var page: Control
+var _watchers: Array = []
+var _t := 0.0
+var _status: Label
+var _list: VBoxContainer
+var _roster: VBoxContainer
+var _page_name := ""
+
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	if _flags():
+		return
+	world = World.new()
+	add_child(world)
+	world.build(7, false)
+	cam = Camera3D.new()
+	cam.fov = 55.0
+	add_child(cam)
+	cam.current = true
+	for e: Array in [["stalker", Vector3(-3.6, 0, 11.5), 2.6], ["stalker", Vector3(10.6, 0, 6.8), 2.6], ["crawler", Vector3(8.6, 0, 10.0), 2.9], ["brute", Vector3(17.0, 0, -2.0), 2.0]]:
+		var m := Monster.build(e[0])
+		m.position = e[1]
+		m.rotation.y = e[2]
+		add_child(m)
+		_watchers.append(m)
+	ui = CanvasLayer.new()
+	add_child(ui)
+	Net.roster_changed.connect(_refresh)
+	Net.hosts_changed.connect(_refresh)
+	Net.status.connect(func(s: String) -> void:
+		if _status:
+			_status.text = s
+		if not Net.is_online() and _page_name == "lobby":
+			show_together())
+	Sfx.music_play("menu")
+	if Net.is_online():
+		show_lobby()
+	else:
+		show_main()
+		if Net.last_status != "" and _status:
+			_status.text = Net.last_status
+			Net.last_status = ""
+	var p := Settings.arg("page")
+	if p != "":
+		call("show_" + p)
+	if Settings.has_arg("shots"):
+		_shot()
+
+
+## Straight into a game, for tests: --solo, --host, --join=ip
+func _flags() -> bool:
+	var c := {"difficulty": Settings.arg("difficulty", "normal"), "seed": int(Settings.arg("seed", "7")), "load": Settings.has_arg("load")}
+	if Settings.has_arg("solo"):
+		Settings.args.erase("solo")
+		Net.start_offline.call_deferred(c)
+		return true
+	if Settings.has_arg("host"):
+		Settings.args.erase("host")
+		Net.host_game()
+		Net.start_game.call_deferred(c)
+		return true
+	if Settings.has_arg("join"):
+		var ip := Settings.arg("join")
+		Settings.args.erase("join")
+		Net.join_game(ip)
+		return true
+	return false
+
+
+func _shot() -> void:
+	await get_tree().create_timer(float(Settings.arg("shot-delay", "4"))).timeout
+	get_viewport().get_texture().get_image().save_png(Settings.arg("shots") + "/menu_%s.png" % _page_name)
+	Settings.quit_game()
+
+
+func _process(delta: float) -> void:
+	if world == null:
+		return
+	_t += delta
+	var dens := world.show_time(18.9, 0, 30.0, 0.0, delta)
+	world.bunker.show_state({"door_open": false, "door_hp": 100.0, "broken": false, "shut": [false, false], "fog": 0.0, "food": 12, "water": 12, "masks": 2,
+		"medikits": 2, "intel": 0, "flamer": false, "night": 0.8, "density": dens, "warn": false}, delta)
+	cam.position = Vector3(5.5 + sin(_t * 0.07) * 1.2, 1.9 + sin(_t * 0.11) * 0.15, 17.0)
+	cam.look_at(Vector3(1.2, 2.5, 0))
+	for i in _watchers.size():
+		Monster.animate(_watchers[i], {"speed": 0.0, "mood": "calm" if i != 2 or fmod(_t, 9.0) < 6.0 else "angry", "attack": 0.0, "stun": false, "melt": 0.0}, delta)
+	Sfx.loop3d("wind", "wind", cam.position, -3.0)
+
+
+# ---------------------------------------------------------------- pages
+func _show(n: String, items: Array, wide := 460.0) -> void:
+	_page_name = n
+	if page:
+		page.queue_free()
+	page = MarginContainer.new()
+	page.theme = Ui.theme()
+	page.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	for side: String in ["left", "top", "bottom"]:
+		page.add_theme_constant_override("margin_" + side, 56)
+	var v := Ui.column([], 14)
+	v.custom_minimum_size.x = wide
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	var title := Ui.label("FOG\nAPOCALYPSE" if n == "main" else "FOG APOCALYPSE", 84 if n == "main" else 34, Ui.ACID)
+	title.add_theme_constant_override("line_spacing", -16)
+	title.add_theme_constant_override("outline_size", 14)
+	title.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.03))
+	v.add_child(title)
+	for i: Control in items:
+		v.add_child(i)
+	_status = Ui.label("", 19, Ui.AMBER, wide)
+	v.add_child(_status)
+	page.add_child(v)
+	ui.add_child(page)
+
+
+func _gap(h: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size.y = h
+	return c
+
+
+func show_main() -> void:
+	Net.stop_listening()
+	var items: Array = [Ui.label("Two windows. One door. Don't let the fog in.", 22, Ui.INK), _gap(10)]
+	var save := Profile.read_save()
+	if not save.is_empty():
+		items.append(Ui.button("Continue (day %d)" % int(save["st"]["day"]), func() -> void: Net.start_offline(_save_cfg(save)), 400))
+	items.append(Ui.button("New game on your own", func() -> void: show_new(), 400))
+	items.append(Ui.button("Play together on the Wi-Fi", func() -> void: show_together(), 400))
+	items.append(Ui.button("How to play", func() -> void: show_how(), 400))
+	items.append(Ui.button("Settings", func() -> void: show_settings(), 400))
+	items.append(Ui.button("Quit", func() -> void: Settings.quit_game(), 400))
+	if int(Profile.data["best_nights"]) > 0:
+		items.append(Ui.label("Best: %d nights" % int(Profile.data["best_nights"]), 20, Ui.DIM))
+	_show("main", items)
+
+
+func _save_cfg(save: Dictionary) -> Dictionary:
+	return {"difficulty": save["difficulty"], "seed": save["seed"], "load": true}
+
+
+func _difficulty_row() -> Control:
+	var g := ButtonGroup.new()
+	var h := Ui.row([])
+	for d: String in ["easy", "normal", "hard"]:
+		var b := Ui.button(GD.DIFFICULTY[d]["name"], func() -> void:
+			Settings.difficulty = d
+			Settings.save(), 130)
+		b.toggle_mode = true
+		b.button_group = g
+		b.button_pressed = Settings.difficulty == d
+		h.add_child(b)
+	return h
+
+
+func show_new() -> void:
+	var items: Array = [Ui.label("How hard?", 24), _difficulty_row(), _gap(8)]
+	if Profile.has_save():
+		items.append(Ui.label("This replaces your saved game at the first morning.", 18, Ui.AMBER, 440))
+	items.append(Ui.button("Start", func() -> void: Net.start_offline({"difficulty": Settings.difficulty, "seed": randi() % 100000, "load": false}), 400))
+	items.append(Ui.button("Back", show_main, 400))
+	_show("new", items)
+
+
+func _name_row() -> Control:
+	var e := LineEdit.new()
+	e.text = Profile.player_name()
+	e.max_length = 16
+	e.custom_minimum_size.x = 260
+	e.text_changed.connect(func(s: String) -> void:
+		Profile.data["name"] = s
+		Profile.save())
+	return Ui.row([Ui.label("Your name", 22), e])
+
+
+func show_together() -> void:
+	_list = Ui.column([], 8)
+	var ip := LineEdit.new()
+	ip.placeholder_text = "192.168.1.20"
+	ip.text = str(Profile.data["last_ip"])
+	ip.custom_minimum_size.x = 230
+	var items: Array = [_name_row(), _gap(6),
+		Ui.button("Open my bunker to friends", func() -> void:
+			var err := Net.host_game()
+			if err == "":
+				show_lobby()
+			else:
+				_status.text = err, 440),
+		Ui.label("Games on this Wi-Fi:", 22), _list,
+		Ui.row([ip, Ui.button("Join this address", func() -> void:
+			Profile.data["last_ip"] = ip.text
+			Profile.save()
+			var err := Net.join_game(ip.text)
+			if err != "":
+				_status.text = err)]),
+		Ui.button("Back", func() -> void:
+			Net.leave(false)
+			show_main(), 200)]
+	_show("together", items, 560)
+	if not Net.start_listening():
+		_status.text = "Can't look for games (is the game open twice?). Use the address instead."
+	_refresh()
+
+
+func show_lobby() -> void:
+	_roster = Ui.column([], 6)
+	var items: Array = [Ui.label("IN THE BUNKER", 26), _roster, _gap(6)]
+	if Net.is_host():
+		items.append(Ui.label("Friends on your Wi-Fi: Play together, then pick your game.\nYour address: %s" % ", ".join(Net.local_addresses()), 19, Ui.DIM, 560))
+		items.append(_difficulty_row())
+		var save := Profile.read_save()
+		if not save.is_empty():
+			items.append(Ui.button("Continue (day %d)" % int(save["st"]["day"]), func() -> void: Net.start_game(_save_cfg(save)), 440))
+		items.append(Ui.button("Start a new game", func() -> void: Net.start_game({"difficulty": Settings.difficulty, "seed": randi() % 100000, "load": false}), 440))
+	else:
+		items.append(Ui.label("Waiting for the host to start...", 22, Ui.AMBER))
+	items.append(Ui.button("Leave", func() -> void:
+		Net.leave(false)
+		show_together(), 200))
+	_show("lobby", items, 580)
+	_refresh()
+
+
+func _refresh() -> void:
+	if not is_inside_tree() or ui == null:
+		return
+	if Net.is_online() and _page_name == "together" and not Net.is_host():
+		show_lobby()
+		return
+	if _page_name == "together" and is_instance_valid(_list):
+		for c in _list.get_children():
+			c.queue_free()
+		if Net.found_hosts.is_empty():
+			_list.add_child(Ui.label("Looking...", 20, Ui.DIM))
+		for k: String in Net.found_hosts:
+			var h: Dictionary = Net.found_hosts[k]
+			var b := Ui.button("%s's bunker  (%d/%d%s)" % [h["host"], h["players"], GD.MAX_PLAYERS, ", playing now" if h["in_game"] else ""], func() -> void: Net.join_game(h["ip"]), 440)
+			b.disabled = not h["same"] or h["players"] >= GD.MAX_PLAYERS
+			if not h["same"]:
+				b.text += "  different version"
+			_list.add_child(b)
+	elif _page_name == "lobby" and is_instance_valid(_roster):
+		for c in _roster.get_children():
+			c.queue_free()
+		var i := 0
+		for id: int in Net.players:
+			_roster.add_child(Ui.label("%s%s" % [Net.player_name(id), "  (host)" if id == 1 else ""], 24, GD.TEAM_COLORS[i % 4].lightened(0.3)))
+			i += 1
+
+
+func show_settings() -> void:
+	_show("settings", [Ui.settings_rows(), Ui.button("Back", show_main, 200)], 560)
+
+
+func show_how() -> void:
+	var t := [["The fog", "It's nuclear fallout. You can't breathe it without a gas mask (G)."],
+		["The door", "Open for more than 10 seconds and the fog gets in."],
+		["Monsters", "White eyes: leave them alone and walk. Run at them or shoot and they turn red. At night they all hunt you."],
+		["Food and water", "Search the abandoned buildings, then store it upstairs. Q eats and drinks."],
+		["Raiders", "Other people who want your supplies. Shoot them before they reach your shelves."],
+		["Guns, ammo, armour", "Free and unlimited in the bunker. Fit silencers, scopes and infrared sights at the workbench. The knife (X) is quiet."],
+		["Army rounds", "Rare ammo that hits twice as hard (B). It's also money: a trader with a lantern knocks some days. No lantern? Don't open."],
+		["Traps", "Made from scrap: Noise Makers, Scare Guns, Shock Plates, land mines, motion sensors, lamps and more."],
+		["Night vision and thermal", "Press V inside the bunker. Upgrade them at the workbench."],
+		["If a friend goes down", "Hold E next to them with a medikit."],
+		["Intel, and the end", "Attacks leave clues. Pin them on the board to find out what happened, and where it all comes from. Then go there and finish it."]]
+	var items: Array = []
+	for e: Array in t:
+		var h := Ui.label(e[0], 20, Ui.ACID)
+		h.custom_minimum_size.x = 250
+		items.append(Ui.row([h, Ui.label(e[1], 19, Ui.INK, 620)]))
+	items.append(Ui.button("Back", show_main, 200))
+	var pc := PanelContainer.new()
+	pc.add_child(Ui.column(items, 10))
+	_show("how", [pc], 900)

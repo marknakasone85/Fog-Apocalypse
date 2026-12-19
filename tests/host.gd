@@ -1,0 +1,51 @@
+extends "res://tests/base.gd"
+## Two players, the host's side (tests/together.sh runs it with friend.gd in a second copy of the game).
+
+var pal := 0
+
+
+func run() -> void:
+	clear_foes()
+	game.st["hour"] = 12.0
+	var came: float = await until(func() -> bool: return game._ready_peers.size() == 1, 30.0)
+	check("a friend joins", came >= 0.0, "%.1f s" % came)
+	if came < 0.0:
+		return
+	pal = game._ready_peers.keys()[0]
+	var p: Node3D = game.people_nodes[pal]
+	var v: Dictionary = game.vit[pal]
+	check("their name shows", Net.player_name(pal) == "Pal", Net.player_name(pal))
+	check("they took a gas mask", await until(func() -> bool: return v["has"], 10.0) >= 0.0)
+	check("they opened the door", await until(func() -> bool: return game.st["door_open"], 10.0) >= 0.0)
+	check("you see them walk outside", await until(func() -> bool: return p.global_position.z > 8.0, 15.0) >= 0.0, p.global_position)
+	var m: Node3D = game.spawn_foe("stalker", Vector3(6, 0, 24))
+	m.rest = 99.0
+	check("they shoot a monster and it counts", await until(func() -> bool: return m.hp < m.max_hp, 15.0) >= 0.0, "hp %d" % m.hp)
+	check("it goes for them", m.mode == Monster.HUNT, m.mode)
+	await wait(2.0)
+	clear_foes()
+	v["pack"]["lure"] = 1
+	v["pack"]["medikit"] = 1
+	check("they put a trap down", await until(func() -> bool: return game.traps.size() == 1, 15.0) >= 0.0)
+	# the host dies, the friend brings them back
+	put(Vector3(1.5, 0.05, 12.0))
+	game.hurt_person(game.me, 999.0, Vector3.ZERO, "a test")
+	await wait(0.3)
+	check("you go down, and the game goes on", game.my()["dead"] and not game.st["over"])
+	check("they revive you with a medikit", await until(func() -> bool: return not game.my()["dead"], 20.0) >= 0.0, game.my()["hp"])
+	check("the medikit's used up", v["pack"]["medikit"] == 0)
+	# the new things: a marked spot, a torn body, a fitted gun, the cave and the ending
+	check("they marked a spot", await until(func() -> bool: return game.hud._pings.has(pal), 10.0) >= 0.0)
+	game.st["mods"]["rifle"] = ["silencer"]
+	game.hurt_person(p, 999.0, Vector3.ZERO, "a Brute", 2)
+	check("you see them ripped apart", await until(func() -> bool: return p.torn_shown == 2 and game.gore._bodies.size() == 1, 3.0) >= 0.0)
+	await wait(1.5)
+	game._raise(pal)
+	game.st["cave"] = true
+	await wait(2.5)
+	game.st["mother"] = false
+	await wait(1.5)
+	game.win()
+	check("you both win", game.st["won"])
+	await wait(6.0)
+	check("they leave and the game goes on", await until(func() -> bool: return game.people_nodes.size() == 1, 40.0) >= 0.0 and game.vit.size() == 1)

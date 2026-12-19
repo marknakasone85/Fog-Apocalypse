@@ -1,0 +1,51 @@
+# Fog Apocalypse: project guide
+
+Co-op survival in a bunker in nuclear fog, first person, Godot **4.8**. Started 2026-12-19. The owner's ideas and what
+was filled in around them: `DESIGN.md` (keep it up to date). Scary and gory (`Settings.gore` must always turn it
+off), plain words on the screen, and the screen always says what to do now (`hud._advice`).
+
+## Where things are
+- `scripts/data/game_data.gd`: every number (guns, monsters, traps, places, loot, difficulty). Balance here.
+- `scripts/game/game.gd`: the rules, run by the host: clock, door and fog, vitals, spawning, raids, traps, what each
+  E press does (`_act`), saving, and the network.
+- `bunker.gd` builds the bunker and moves the door; `world.gd` builds everything outside from a seed, plus light and
+  fog (`show_time`); `kit.gd` = mesh + colliders + path-finding boxes in one; `props.gd` small things and traps.
+- `foe.gd` (walking, network) > `monster.gd`, `raider.gd` (thinking). `monster_model.gd` looks and animation.
+- `player.gd`: mine (camera, guns, what E points at) and the others (War Front soldiers via `people.gd`).
+- `hud.gd`, `ui.gd`, `scripts/menu/menu.gd`; `shaders/screen.gdshader` = night vision, thermal, mask, hurt.
+- `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
+- `cave.gd` (two height maps: roof and hill; mouth plug, curtain, lab, source), `egg.gd`, `mother.gd`, `finale.gd`,
+  `scripts/data/story.gd` (every word of the story). `trader.gd`.
+- Guns: `GD.GUNS` + what's fitted (`st.mods`) = `game.gun_stats(g)`; always use that, never `GD.GUNS` for numbers.
+- Copied from Goat War Front (the owner's other game; don't change that one from here): `autoload/sfx.gd`,
+  `scripts/audio/*` (ours: `sounds_fog.gd`), `scripts/battle/models_mats.gd`, `models_soldier.gd`, the idea of `net.gd`.
+
+## The network
+The host decides everything. Friends send `_c_move` (20/s) and `_c_do(kind, arg)`; they get `_s_moves` (15/s), `_s_state`
+(`st` + `vit`, 6/s), `_s_lists` (traps, bags, emptied cupboards) and events (`tell` > `_ev`). Check everything a friend
+sends. The world is never sent: both sides build it from `cfg.seed`, so building must not depend on anything else
+(`rng` in world.gd only; never change the order on one side). Change `NET_VERSION` when messages change.
+
+## Things that went wrong once
+- Path-finding needs gaps of 1.5 m (agent radius 0.5): narrower stairs, doors or furniture gaps cut raiders off.
+- A new trimesh in the path map can shift its voxel grid: keep `cell_height` at 0.1 or the stairs turn into a wall.
+- Anything taller than 2.1 m gets a low body for walking and an Area3D "Hit" for bullets (else it sticks in doors).
+- Time limits use game time (`_time`), not the computer's clock: tests run faster than real time.
+- The fog is volumetric; the rooms are cleared with a negative FogVolume in bunker.gd. Trees cast no shadows (the
+  biggest saving). Big screens are drawn at 1080 lines and scaled up (`Settings.apply_picture`).
+
+## Testing
+- `tests/run.sh` plays the game by script and checks every rule, all at once, about a minute; `tests/run.sh night traps`
+  for some. `tests/together.sh`: two copies playing together. Add a check when you add a rule.
+- `tests/shots.sh <folder> [names]`: pictures, in a window that doesn't take the keyboard or mouse. `--test=perf` (with
+  `--shots=/tmp`): what each effect costs. `--test=balance --day=N --difficulty=hard`: how long the door holds alone.
+  `--test=soak --speed=6 --day=3`: three days fast.
+- Flags (after `--`): `--solo --host --join=ip --port= --hour= --day= --speed= --difficulty= --seed= --no-foes --mute
+  --probe --exit-after=S`. Always use `--profile=test_x` so the real save and settings aren't touched.
+- `tests/shots.sh <folder> "" shots2` (gore, cave, ending) and `shots3` (gear, trader).
+- Other games may be running on this computer: keep window tests short, and never stop what you didn't start.
+
+## Releases
+`GD.GAME_VERSION` and the versions in `export_presets.cfg` go up together. `tools/build_all.sh` makes the Mac, Windows and
+Linux zips in `builds/` (not committed), `tools/check_build.sh` plays each one. A release `vX.Y.Z` carries all three zips.
+The repo is public: no private details (addresses, network names, emails, saves). Commits use the GitHub noreply address.

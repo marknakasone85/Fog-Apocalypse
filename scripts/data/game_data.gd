@@ -1,0 +1,221 @@
+extends RefCounted
+## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
+
+const GAME_VERSION := "0.3.0"
+const NET_VERSION := "fog-3"
+const MAX_PLAYERS := 4
+const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
+
+# ---------------------------------------------------------------- time (seconds of real time)
+const DAY_LEN := 330.0            # sunrise (06:00) to sunset (20:00)
+const NIGHT_LEN := 210.0          # sunset to sunrise
+const START_HOUR := 8.0
+const DAWN := 6.0
+const DUSK := 20.0
+
+# ---------------------------------------------------------------- the bunker and the fog
+const DOOR_LIMIT := 10.0          # the door can stay open this long before the fog gets in
+const FOG_FILL := 8.0             # seconds for the bunker to fill up once it has
+const FOG_CLEAR := 20.0           # seconds for the air cleaner to clear it
+const FOG_HURTS := 0.2            # how much fog in the bunker before it hurts
+const FOG_DAMAGE := 4.0           # health a second without a mask
+const DOOR_HP := 100.0
+const DOOR_FIX := 12.0            # door health a second while somebody holds E
+const EDGE := 118.0               # the fog is too thick beyond this
+
+# ---------------------------------------------------------------- people
+const HP := 100.0
+const ARMOR := 100.0
+const ARMOR_TAKES := 0.6          # how much of a hit the armour takes
+const FOOD_DRAIN := 100.0 / 560.0
+const WATER_DRAIN := 100.0 / 430.0
+const STARVE := 0.9               # health a second with no food or no water
+const FOOD_GIVES := 40.0
+const WATER_GIVES := 40.0
+const MEDIKIT_HEAL := 65.0
+const REVIVE_HP := 50.0
+const REVIVE_TIME := 2.5
+const WALK := 3.5
+const SPRINT := 6.0
+const CROUCH := 1.7
+const PACK := {"food": 5, "water": 5, "scrap": 30, "medikit": 3, "lure": 3, "turret": 2, "shock": 4, "charge": 3, "fire": 5, "intel": 9, "mine": 4, "sensor": 3, "lamp": 4, "flare": 8, "filter": 3, "mil": 300}
+
+## Guns. "model" is the War Front weapon model, rpm, mag, reserve, dmg, spread (deg), range, kick, sound.
+const GUNS := {
+	"rifle": {"name": "Assault Rifle", "model": "rifle", "rpm": 620.0, "mag": 30, "reserve": 180, "dmg": 27.0, "spread": 0.7, "range": 120.0, "kick": 0.9, "reload": 1.9, "auto": true, "zoom": 1.5, "sound": "rifle", "pellets": 1},
+	"smg": {"name": "Submachine Gun", "model": "smg", "rpm": 850.0, "mag": 35, "reserve": 245, "dmg": 18.0, "spread": 1.4, "range": 70.0, "kick": 0.55, "reload": 1.5, "auto": true, "zoom": 1.3, "sound": "smg", "pellets": 1},
+	"shotgun": {"name": "Shotgun", "model": "shotgun", "rpm": 75.0, "mag": 7, "reserve": 49, "dmg": 15.0, "spread": 3.6, "range": 32.0, "kick": 3.2, "reload": 2.4, "auto": false, "zoom": 1.2, "sound": "shotgun", "pellets": 9},
+	"sniper": {"name": "Sniper Rifle", "model": "sniper", "rpm": 45.0, "mag": 5, "reserve": 40, "dmg": 130.0, "spread": 0.15, "range": 200.0, "kick": 3.6, "reload": 2.6, "auto": false, "zoom": 4.0, "sound": "sniper", "pellets": 1},
+	"lmg": {"name": "Machine Gun", "model": "lmg", "rpm": 700.0, "mag": 100, "reserve": 300, "dmg": 26.0, "spread": 1.8, "range": 110.0, "kick": 1.0, "reload": 4.0, "auto": true, "zoom": 1.3, "sound": "mg", "pellets": 1},
+	"pistol": {"name": "Pistol", "model": "pistol", "rpm": 380.0, "mag": 15, "reserve": 120, "dmg": 24.0, "spread": 0.8, "range": 60.0, "kick": 0.9, "reload": 1.2, "auto": false, "zoom": 1.3, "sound": "pistol", "pellets": 1},
+	"revolver": {"name": "Revolver", "model": "revolver", "rpm": 130.0, "mag": 6, "reserve": 48, "dmg": 78.0, "spread": 0.6, "range": 80.0, "kick": 3.2, "reload": 2.6, "auto": false, "zoom": 1.4, "sound": "revolver", "pellets": 1},
+	"crossbow": {"name": "Crossbow", "model": "crossbow", "rpm": 60.0, "mag": 1, "reserve": 24, "dmg": 120.0, "spread": 0.3, "range": 90.0, "kick": 0.8, "reload": 1.7, "auto": false, "zoom": 1.8, "sound": "bow", "pellets": 1, "quiet": true},
+	"flamer": {"name": "Flamethrower", "model": "flamer", "rpm": 600.0, "mag": 120, "reserve": 240, "dmg": 9.0, "spread": 4.0, "range": 9.5, "kick": 0.05, "reload": 3.2, "auto": true, "zoom": 1.0, "sound": "", "pellets": 1, "quiet": true},
+}
+const GUN_ORDER := ["rifle", "smg", "shotgun", "sniper", "lmg", "pistol", "revolver", "crossbow", "flamer"]
+const LOUD := 34.0                # calm monsters this close come to see what the shooting is about (not if it's quiet)
+const KNIFE := {"dmg": 60.0, "sneak": 420.0, "reach": 2.6}
+
+## What you can fit to the guns at the workbench (once fitted, every copy of that gun on the wall has it).
+const MODS := {
+	"silencer": {"name": "Silencer", "cost": 7, "fits": ["rifle", "smg", "pistol", "sniper"], "info": "Monsters don't hear you. The rest of the pack stays calm."},
+	"scope": {"name": "Scope", "cost": 5, "fits": ["rifle", "smg", "lmg", "crossbow", "revolver"], "info": "Zooms in 2.6 times."},
+	"mag": {"name": "Big magazine", "cost": 5, "fits": ["rifle", "smg", "shotgun", "lmg", "pistol"], "info": "60% more bullets before you reload."},
+	"laser": {"name": "Laser sight", "cost": 4, "fits": ["rifle", "smg", "shotgun", "lmg", "pistol", "revolver", "crossbow"], "info": "Shoots straighter from the hip. You see the red dot."},
+	"barrel": {"name": "Heavy barrel", "cost": 8, "fits": ["rifle", "smg", "sniper", "lmg", "pistol", "revolver"], "info": "A quarter more damage."},
+	"infrared": {"name": "Infrared sight", "cost": 10, "fits": ["rifle", "sniper", "lmg", "crossbow"], "info": "Aim, and warm bodies glow through the fog. Works anywhere."},
+}
+const MOD_ORDER := ["silencer", "scope", "mag", "laser", "barrel", "infrared"]
+const FLAMER_COST := 14
+## Army rounds: rare, hit twice as hard, and everybody takes them as money.
+const MIL_DMG := 2.0
+
+## What a trader has: [what you get, how many, price in army rounds]; and what they'll buy.
+const BUY := [["medikit", 1, 20], ["food", 1, 4], ["water", 1, 4], ["scrap", 10, 12], ["intel", 1, 30], ["fire", 1, 7], ["mine", 1, 10], ["sensor", 1, 9], ["flare", 4, 5], ["filter", 1, 5]]
+const SELL := [["food", 1, 2], ["water", 1, 2], ["scrap", 5, 3], ["medikit", 1, 8]]
+const FAKE_TRADER := 0.25         # from day 4: this often, the person at the door isn't a trader
+
+const FILTER_LIFE := 300.0        # seconds of clean air in a filter (Hard only)
+const BATTERY := 200.0            # seconds of torch
+const FLARE_TIME := 45.0
+const SENSOR_RANGE := 20.0
+const MINE_DMG := 520.0
+const MINE_R := 4.0
+const RAIDER_GUN := {"dmg": 7.0, "range": 30.0}
+## The people models (War Front's soldiers): which weapons each one can be seen holding.
+const PERSON := {
+	"assault": {"weapons": ["rifle", "smg", "sniper", "lmg"]},
+	"scout": {"weapons": ["rifle", "smg"]},
+	"engineer": {"weapons": ["rifle", "smg"]},
+	"heavy": {"weapons": ["lmg", "smg"]},
+}
+
+# ---------------------------------------------------------------- monsters
+## walk / run (m/s), hit (damage), every (s between hits), reach (m), door (damage to the door per hit),
+## brave: how much scaring (trap hits) it takes before it runs away.
+const MONSTERS := {
+	"stalker": {"name": "Stalker", "hp": 170.0, "walk": 1.1, "run": 4.7, "hit": 24.0, "every": 1.25, "reach": 2.1, "door": 0.55, "brave": 30.0, "radius": 0.42, "height": 2.5},
+	"crawler": {"name": "Crawler", "hp": 75.0, "walk": 1.5, "run": 5.6, "hit": 12.0, "every": 0.85, "reach": 1.7, "door": 0.3, "brave": 14.0, "radius": 0.45, "height": 1.0},
+	"brute": {"name": "Brute", "hp": 650.0, "walk": 0.9, "run": 3.3, "hit": 45.0, "every": 1.9, "reach": 2.7, "door": 2.4, "brave": 90.0, "radius": 0.75, "height": 3.1},
+}
+const MONSTER_ORDER := ["stalker", "crawler", "brute"]
+const RUN_NOTICE := 15.0          # run at a calm monster from closer than this and it gets angry
+const SHOT_NOTICE := 4.0          # a bullet passing this close makes it angry
+const WARN_TIME := 1.6            # orange eyes before red
+
+# ---------------------------------------------------------------- intel, the cave and the Mother
+## Pieces of intel on the board for each step (easy needs 2/3 of them, hard 4/3).
+const INTEL := [3, 6, 9]
+const INTEL_SAYS := [
+	["THEY'RE AFRAID OF FIRE", "Now you can make Fire Bombs at the workbench."],
+	["THEY ALL COME FROM ONE CAVE", "It's marked on your compass, to the north-west. The way in is grown shut: make a Blast Charge to open it."],
+	["THE MOTHER HAS A HEART", "She opens up when she screams. Shoot it then: it hurts her three times as much."],
+]
+const CHARGE_FUSE := 6.0
+const CHARGE_DMG := 1100.0
+const CHARGE_R := 6.5
+const FIRE_TIME := 8.0
+const FIRE_R := 2.8
+const FIRE_DPS := 26.0
+const MOTHER := {"name": "The Mother", "hp": 9000.0, "slam": 38.0, "slam_r": 2.5, "spit": 16.0}
+const EGG_HP := 70.0
+
+const RAIDER := {"hp": 110.0, "walk": 2.6, "run": 4.4, "radius": 0.35, "height": 1.8, "door": 1.3}
+
+# ---------------------------------------------------------------- traps and the workbench
+const TRAPS := {
+	"lure": {"name": "Noise Maker", "cost": 3, "hp": 160.0, "info": "Screams for 45 seconds. Every monster near it runs to it and leaves you alone."},
+	"turret": {"name": "Scare Gun", "cost": 7, "hp": 260.0, "info": "Shoots angry monsters and raiders by itself, and scares the monsters off."},
+	"shock": {"name": "Shock Plate", "cost": 4, "hp": 100.0, "info": "Put it on the floor by the door. Zaps whatever steps on it."},
+	"charge": {"name": "Blast Charge", "cost": 8, "hp": 50.0, "needs": 2, "info": "Put it down and RUN: it goes off in 6 seconds. It opens the cave, and hurts the Mother badly."},
+	"mine": {"name": "Land Mine", "cost": 5, "hp": 40.0, "info": "Blows up whatever comes hunting you or your loot. Calm ones and friends are safe to step on it."},
+	"sensor": {"name": "Motion Sensor", "cost": 4, "hp": 40.0, "info": "Beeps when something moves within 20 m and shows you where, through walls and fog."},
+	"lamp": {"name": "Lamp", "cost": 2, "hp": 60.0, "info": "A bright light to put anywhere. It never runs out."},
+	"fire": {"name": "Fire Bomb", "cost": 3, "hp": 1.0, "needs": 1, "info": "Throw it. Monsters run from fire, and it burns their eggs."},
+}
+const TRAP_ORDER := ["lure", "turret", "shock", "charge", "fire", "mine", "sensor", "lamp"]        # keys 3 to 9, and 0
+const LURE_TIME := 45.0
+const LURE_RANGE := 75.0
+const TURRET_RANGE := 24.0
+const TURRET_AMMO := 240
+const TURRET_DMG := 7.0
+const SHOCK_DMG := 45.0
+const SHOCK_REST := 6.0
+
+## Night vision and thermal levels: price to reach it, how far each one sees (m), works outside?
+const VISION := [
+	{},
+	{"name": "Level 1: window scopes", "cost": 0, "night": 30.0, "thermal": 40.0, "outside": false, "info": "Night vision and thermal, inside the bunker."},
+	{"name": "Level 2: long range scopes", "cost": 10, "night": 55.0, "thermal": 85.0, "outside": false, "info": "See twice as far through the fog."},
+	{"name": "Level 3: goggles", "cost": 18, "night": 60.0, "thermal": 95.0, "outside": true, "info": "Wear night vision and thermal outside too."},
+]
+const MASK_COST := 5
+
+# ---------------------------------------------------------------- places (all face a side of the world: 0 +z, 1 +x, 2 -z, 3 -x)
+const PLACES := [
+	{"id": "oldhouse", "name": "Old House", "kind": "house", "pos": Vector2(-20, 34), "size": Vector2(10, 8), "face": 2, "col": Color(0.52, 0.47, 0.38), "tex": "siding"},
+	{"id": "shop", "name": "Corner Shop", "kind": "shop", "pos": Vector2(27, 35), "size": Vector2(12, 9), "face": 2, "col": Color(0.5, 0.3, 0.24), "tex": "brick"},
+	{"id": "gas", "name": "Gas Station", "kind": "gas", "pos": Vector2(64, 36), "size": Vector2(10, 7), "face": 2, "col": Color(0.6, 0.6, 0.56), "tex": "concrete"},
+	{"id": "clinic", "name": "Clinic", "kind": "clinic", "pos": Vector2(-62, 36), "size": Vector2(14, 10), "face": 2, "col": Color(0.62, 0.64, 0.62), "tex": "concrete"},
+	{"id": "garage", "name": "Garage", "kind": "garage", "pos": Vector2(-50, -22), "size": Vector2(12, 10), "face": 1, "col": Color(0.4, 0.42, 0.44), "tex": "metal"},
+	{"id": "farm", "name": "Farmhouse", "kind": "house", "pos": Vector2(16, -50), "size": Vector2(11, 9), "face": 0, "col": Color(0.56, 0.54, 0.48), "tex": "siding"},
+	{"id": "barn", "name": "Barn", "kind": "barn", "pos": Vector2(46, -62), "size": Vector2(13, 16), "face": 3, "col": Color(0.42, 0.16, 0.12), "tex": "planks"},
+	{"id": "school", "name": "School", "kind": "school", "pos": Vector2(-26, -76), "size": Vector2(22, 12), "face": 0, "col": Color(0.5, 0.34, 0.26), "tex": "brick"},
+	{"id": "police", "name": "Police Station", "kind": "police", "pos": Vector2(74, -18), "size": Vector2(13, 11), "face": 3, "col": Color(0.42, 0.45, 0.5), "tex": "brick"},
+	{"id": "market", "name": "Supermarket", "kind": "market", "pos": Vector2(6, 84), "size": Vector2(22, 14), "face": 2, "col": Color(0.6, 0.57, 0.5), "tex": "concrete"},
+	{"id": "redhouse", "name": "Red House", "kind": "house", "pos": Vector2(-72, 82), "size": Vector2(10, 9), "face": 1, "col": Color(0.5, 0.2, 0.16), "tex": "siding"},
+	{"id": "cabin", "name": "Cabin", "kind": "house", "pos": Vector2(80, 84), "size": Vector2(8, 7), "face": 3, "col": Color(0.36, 0.26, 0.18), "tex": "planks"},
+]
+
+## What's in the cupboards: for each container kind, [item, chance, least, most].
+const LOOT := {
+	"fridge": [["food", 0.9, 1, 3], ["water", 0.8, 1, 2]],
+	"cupboard": [["food", 0.75, 1, 2], ["water", 0.45, 1, 1], ["scrap", 0.3, 1, 2]],
+	"shelf": [["food", 0.8, 1, 2], ["water", 0.7, 1, 2]],
+	"crate": [["flare", 0.3, 1, 3], ["scrap", 1.0, 3, 6], ["food", 0.25, 1, 2], ["water", 0.25, 1, 2]],
+	"toolbox": [["scrap", 1.0, 4, 7], ["flare", 0.25, 1, 2]],
+	"medbox": [["medikit", 1.0, 1, 1], ["water", 0.4, 1, 1]],
+	"locker": [["mil", 0.6, 4, 12], ["filter", 0.5, 1, 1], ["scrap", 0.8, 2, 4], ["mask", 0.35, 1, 1], ["medikit", 0.3, 1, 1]],
+	"trunk": [["mil", 0.25, 2, 6], ["scrap", 0.9, 2, 5], ["water", 0.4, 1, 2], ["food", 0.3, 1, 1]],
+}
+const CONTAINER_NAMES := {"fridge": "fridge", "cupboard": "cupboard", "shelf": "shelf", "crate": "crate", "toolbox": "toolbox", "medbox": "first-aid box", "locker": "locker", "trunk": "car boot"}
+const RESTOCK := 0.45             # each morning, this share of the empty ones has something in again
+
+# ---------------------------------------------------------------- difficulty
+const DIFFICULTY := {
+	"easy": {"name": "Easy", "hurt": 0.5, "many": 0.6, "door": 0.5, "drain": 0.7, "raid": 0.6, "aim": 0.6},
+	"normal": {"name": "Normal", "hurt": 0.8, "many": 1.0, "door": 1.0, "drain": 1.0, "raid": 1.0, "aim": 1.0},
+	"hard": {"name": "Hard", "hurt": 1.2, "many": 1.4, "door": 1.5, "drain": 1.2, "raid": 1.4, "aim": 1.35},
+}
+
+
+## How many monsters hunt you on night n (1, 2, 3...) with p players.
+static func night_monsters(n: int, p: int, many: float) -> int:
+	return clampi(int(round((3.0 + 1.8 * n) * many * (1.0 + 0.35 * (p - 1)))), 2, 24)
+
+
+## How many are about by day.
+static func day_monsters(n: int) -> int:
+	return clampi(6 + n / 2, 6, 11)
+
+
+## A gun with whatever's been fitted to it.
+static func gun_with(g: String, mods: Array) -> Dictionary:
+	var d: Dictionary = (GUNS[g] as Dictionary).duplicate()
+	for m: String in mods:
+		match m:
+			"silencer": d["quiet"] = true
+			"scope": d["zoom"] = 2.6
+			"mag": d["mag"] = ceili(d["mag"] * 1.6)
+			"laser": d["spread"] *= 0.55
+			"barrel": d["dmg"] *= 1.25
+			"infrared": d["infrared"] = true
+	return d
+
+
+static func intel_needed(step: int, difficulty: String) -> int:
+	return ceili(INTEL[step] * float({"easy": 0.67, "normal": 1.0, "hard": 1.34}[difficulty]))
+
+
+static func raid_size(n: int, p: int, raid: float) -> int:
+	return clampi(int(round((1.2 + 0.5 * n) * raid * (1.0 + 0.3 * (p - 1)))), 1, 7)

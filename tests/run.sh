@@ -1,0 +1,24 @@
+#!/bin/zsh
+# Plays the game by script and checks the rules, several tests at once (no window, no sound).
+#   tests/run.sh                 all of them
+#   tests/run.sh night traps     just these
+cd "$(dirname "$0")/.."
+OUT="${TMPDIR:-/tmp}/fog-tests"; mkdir -p "$OUT"
+names=("$@"); (( $# )) || names=(paths bunker monsters night traps loot raiders cave gore gear trader flow sounds)
+for t in $names; do
+  quiet=--no-foes; [[ $t == night ]] && quiet=--foes      # (the night test needs them to turn up by themselves)
+  rm -f "$HOME/Library/Application Support/Godot/app_userdata/Fog Apocalypse/bunker_test_$t.save"
+  if [[ $t == flow || $t == sounds ]]; then       # (these two aren't played inside a game)
+    godot --headless --path . res://tests/$t.tscn -- --port=25950 --profile=test_$t --mute --exit-after=85 > "$OUT/$t.log" 2>&1 &
+    continue
+  fi
+  godot --headless --fixed-fps 60 --path . -- --solo $quiet --test=$t --profile=test_$t --mute --exit-after=280 > "$OUT/$t.log" 2>&1 &
+done
+wait
+bad=0
+for t in $names; do
+  echo "== $t"
+  grep -E '^(ok|FAILED|RESULT)|SCRIPT ERROR|^ERROR' "$OUT/$t.log" | sort -u -k1,1 -k2 | grep -vE '^ok' | head -20
+  grep -q "RESULT $t: .*0 FAILED" "$OUT/$t.log" || bad=1
+done
+exit $bad

@@ -1,0 +1,1966 @@
+extends Node3D
+## The game itself. The host runs the world (time, fog, monsters, raiders, food, traps) and everybody gets copies:
+##   st      the bunker and the time (6 times a second)        vit     everybody's health, food, pack (6 times a second)
+##   moves   where people and foes are (15 times a second)     lists   traps, bags, emptied cupboards (when they change)
+## Friends send the host where they are (_c_move) and what they'd like to do (_c_do); the host decides.
+
+const GD := preload("res://scripts/data/game_data.gd")
+const World := preload("res://scripts/game/world.gd")
+const Bunker := preload("res://scripts/game/bunker.gd")
+const Player := preload("res://scripts/game/player.gd")
+const Foe := preload("res://scripts/game/foe.gd")
+const Monster := preload("res://scripts/game/monster.gd")
+const Raider := preload("res://scripts/game/raider.gd")
+const Props := preload("res://scripts/game/props.gd")
+const Cave := preload("res://scripts/game/cave.gd")
+const Egg := preload("res://scripts/game/egg.gd")
+const Mother := preload("res://scripts/game/mother.gd")
+const Trader := preload("res://scripts/game/trader.gd")
+const Gore := preload("res://scripts/game/gore.gd")
+const Story := preload("res://scripts/data/story.gd")
+const Finale := preload("res://scripts/game/finale.gd")
+const Fx := preload("res://scripts/game/fx.gd")
+const Hud := preload("res://scripts/game/hud.gd")
+
+var world: World
+var fx: Fx
+var gore: Gore
+var hud: Hud
+var me: Player
+var diff: Dictionary = GD.DIFFICULTY["normal"]
+var host := true
+var people_nodes := {}          # peer id -> Player
+var vit := {}                   # peer id -> vitals (see _new_vitals)
+var foes := {}                  # uid -> Foe
+var traps := {}                 # id -> {id, kind, pos, yaw, hp, on, ammo, node, ...}
+var bags := {}                  # id -> {id, pos, has, node}
+var empty := {}                 # container index -> true
+var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DOOR_HP, "door_t": 0.0, "broken": false, "shut": [false, false],
+	"fog": 0.0, "food": 4, "water": 4, "scrap": 6, "masks": 1, "medikits": 2, "vision": 1, "raid": 0, "over": false,
+	"intel": 0, "cave": false, "boss": -1.0, "mother": true, "log": false, "won": false, "kills": 0, "raiders": 0, "revives": 0,
+	"mods": {}, "flamer": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0}
+var density := 0.05
+var paused_by_me := false
+
+var _ready_peers := {}          # friends whose game has loaded
+var _next_uid := 1
+var _send_t := 0.0
+var _move_t := 0.0
+var _spawn_t := 0.0
+var _was_night := false
+var _raid_hour := -1.0
+var _raid_dir := 1.0
+var _raid_told := false
+var _over_t := 0.0
+var _lists_dirty := false
+var _gun_cache := {}
+var _fire_budget := {}          # peer id -> game time their gun is ready again
+var _time := 0.0                # seconds played (stops when paused)
+var _geiger := 0.0
+var _howl_t := 20.0
+var _bang_t := 0.0
+var _probe_t := 0.0
+var _loaded_packs := {}
+var fires := {}                 # id -> {pos, t}: burning ground
+var _dangers: Array = []        # [time left, where, how wide, damage, kind]: the Mother's blows on their way
+var _mother: Mother = null
+var _scare_t := 30.0
+var _cave_seen := false
+var hush := false               # what's being done now makes no noise
+var _trader_hour := -1.0
+var _trader_fake := false
+var _drop_bag := 0
+var _filled := false
+var _grow_t := 6.0
+var _intel_tonight := 0
+
+
+func _ready() -> void:
+	name = "Game"
+	host = multiplayer.is_server()
+	diff = GD.DIFFICULTY[Net.cfg["difficulty"]]
+	world = World.new()
+	world.name = "World"
+	add_child(world)
+	fx = Fx.new()
+	fx.name = "Fx"
+	add_child(fx)
+	gore = Gore.new()
+	gore.name = "Gore"
+	add_child(gore)
+	world.build(int(Net.cfg["seed"]), host)
+	hud = Hud.new()
+	hud.name = "Hud"
+	hud.game = self
+	add_child(hud)
+	Net.roster_changed.connect(_people_changed)
+	Net.player_left.connect(func(id: int) -> void: _ready_peers.erase(id))
+	if host:
+		if Net.cfg["load"]:
+			_load_save()
+		_plan_day()
+		if Settings.has_arg("hour"):
+			st["hour"] = float(Settings.arg("hour"))
+		if Settings.has_arg("day"):
+			st["day"] = int(Settings.arg("day"))
+		_was_night = is_night()
+	_people_changed()
+	if host:
+		for i in GD.day_monsters(st["day"]):
+			_spawn_monster(false)
+		tell("msg", ["DAY %d. Find food and water before dark." % st["day"], "big"])
+	else:
+		_c_ready.rpc_id(1)
+	Sfx.music_play("battle")
+	Sfx.music_intensity(0.0)
+	if Settings.has_arg("test"):               # tests/<name>.gd plays the game and checks the rules
+		var n: Node = (load("res://tests/%s.gd" % Settings.arg("test").validate_filename()) as GDScript).new()
+		n.set("game", self)
+		add_child(n)
+
+
+func _exit_tree() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+# ================================================================= people
+func _new_vitals() -> Dictionary:
+	return {"hp": GD.HP, "armor": 0.0, "food": 85.0, "water": 85.0, "has": false, "on": false, "dead": false,
+		"torn": 0, "pack": {"food": 0, "water": 0, "scrap": 0, "medikit": 0, "lure": 0, "turret": 0, "shock": 0, "charge": 0, "fire": 0, "mask": 0, "intel": 0,
+			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE}
+
+
+func _people_changed() -> void:
+	if not is_inside_tree():
+		return
+	var ids: Array = Net.players.keys()
+	var mine := multiplayer.get_unique_id()
+	for id: int in ids:
+		if people_nodes.has(id):
+			continue
+		var p := Player.new()
+		people_nodes[id] = p
+		p.start(self, id, id == mine, ids.find(id))
+		add_child(p)
+		p.global_position = Vector3(-1.4 + 1.1 * (ids.find(id) % 4), 0.1, 0.8)
+		if id == mine:
+			me = p
+		if host or not vit.has(id):
+			vit[id] = _new_vitals()
+			if host and _loaded_packs.has(Net.player_name(id)):
+				_merge_vitals(vit[id], _loaded_packs[Net.player_name(id)])
+		if host and id != mine:
+			tell("msg", ["%s is in the bunker" % Net.player_name(id), ""])
+	for id: int in people_nodes.keys():
+		if not ids.has(id):
+			(people_nodes[id] as Node).queue_free()
+			people_nodes.erase(id)
+			vit.erase(id)
+
+
+## Everybody who's alive.
+func people() -> Array:
+	var out: Array = []
+	for id: int in people_nodes:
+		if vit.has(id) and not vit[id]["dead"]:
+			out.append(people_nodes[id])
+	return out
+
+
+func nearest_person(at: Vector3, within: float) -> Node3D:
+	var best: Node3D = null
+	for p: Node3D in people():
+		var d := at.distance_to(p.global_position)
+		if d < within:
+			within = d
+			best = p
+	return best
+
+
+func my() -> Dictionary:
+	return vit.get(multiplayer.get_unique_id(), _new_vitals())
+
+
+func is_night() -> bool:
+	return st["hour"] >= GD.DUSK or st["hour"] < GD.DAWN
+
+
+func way_in() -> bool:
+	return world.bunker.door_is_open()
+
+
+# ================================================================= every frame
+func _process(delta: float) -> void:
+	_time += delta
+	if host and not st["over"] and not st["won"]:
+		_host_tick(delta)
+	for uid: int in foes:
+		(foes[uid] as Foe).show_me(delta)
+	_show_world(delta)
+	_show_traps(delta)
+	_net_send(delta)
+	if Settings.has_arg("probe"):
+		_probe(delta)
+
+
+func _physics_process(delta: float) -> void:
+	if host and world.nav_ready and not st["over"] and not st["won"]:
+		for uid: int in foes.keys():
+			if foes.has(uid):
+				(foes[uid] as Foe).think(delta)
+
+
+func _show_world(delta: float) -> void:
+	var b := world.bunker
+	var cam := me.cam if me else null
+	var vision: int = me.seeing() if me else 0
+	var lv: Dictionary = GD.VISION[st["vision"]]
+	var sees: float = lv["night"] if vision == 1 else lv["thermal"]
+	if me and vision == 2 and me.vision != 2:
+		sees = 90.0                      # the infrared sight on a gun
+	var edge := 0.0
+	if me:
+		var mp := me.global_position
+		edge = clampf((maxf(absf(mp.x), absf(mp.z)) - (GD.EDGE - 8.0)) / 14.0, 0.0, 1.0)
+	if me and Cave.inside(me.global_position):
+		edge = 0.0
+	if st["cave"] and world.cave.plug:
+		world.cave.open_up()
+	if not st["mother"] and world.cave.curtain:
+		world.cave.open_lab()
+	density = world.show_time(st["hour"], vision, sees, edge, delta)
+	b.show_state({"door_open": st["door_open"], "door_hp": st["door_hp"], "broken": st["broken"], "shut": st["shut"], "fog": st["fog"], "food": st["food"],
+		"water": st["water"], "masks": st["masks"], "medikits": st["medikits"], "intel": st["intel"] * 9 / maxi(1, intel_goal(3)), "flamer": st["flamer"], "night": 1.0 - World.daylight(st["hour"]),
+		"density": density, "warn": st["door_t"] > 5.0}, delta)
+	world.cave.show_state(density, delta)
+	_show_bodies()
+	# thermal: warm bodies glow, as far as the scope sees
+	if cam:
+		for uid: int in foes:
+			var f: Foe = foes[uid]
+			f.set_hot(vision == 2 and f.global_position.distance_to(cam.global_position) < sees)
+		for id: int in people_nodes:
+			var p: Player = people_nodes[id]
+			if p != me:
+				p.set_hot(vision == 2 and p.global_position.distance_to(cam.global_position) < sees)
+		_ambience(delta)
+
+
+## People who are down and torn up: their insides, until somebody puts them back together.
+func _show_bodies() -> void:
+	for id: int in vit:
+		var v: Dictionary = vit[id]
+		if not people_nodes.has(id):
+			continue
+		var p: Player = people_nodes[id]
+		var want: int = int(v.get("torn", 0)) if v["dead"] and Settings.gore else 0
+		if want != p.torn_shown:
+			if p.torn_shown > 0:
+				gore.clear_body("p%d" % id)
+			p.torn_shown = want
+			if want > 0:
+				gore.tear(p.global_position, p.yaw, want, {"id": "assault", "camo": "woodland", "team": Net.players.keys().find(id) % 4}, "p%d" % id, p == me)
+			if p.model:
+				p.model.visible = want != 2
+
+
+## The wind, the mask, the Geiger counter, the music, and howls from nowhere.
+func _ambience(delta: float) -> void:
+	var at := me.cam.global_position
+	var v := my()
+	var ins := me.inside()
+	Sfx.loop3d("wind", "wind", at + Vector3(0, 2, 0), -14.0 if ins else 0.0)
+	if ins:
+		Sfx.loop3d("hum", "hum", Vector3(0, 2, 0))
+	if v["on"] and not v["dead"]:
+		Sfx.loop3d("breath", "breath", at, 0.0, 1.35 if me.moving.length() > GD.WALK + 0.5 else 1.0)
+	var rad := 0.0 if ins and st["fog"] < 0.1 else 1.0
+	_geiger -= delta * (0.35 + 7.0 * rad)
+	if _geiger <= 0.0:
+		_geiger = randf_range(0.2, 2.0)
+		Sfx.play2d("geiger", -4.0 if rad > 0.5 else -10.0, randf_range(0.9, 1.1))
+	var close := 0.0
+	for uid: int in foes:
+		var f: Foe = foes[uid]
+		var d := f.global_position.distance_to(at)
+		if f.kind == "raider" and f.mode != Raider.DOWN:
+			close = maxf(close, clampf(1.2 - d / 45.0, 0.0, 1.0))
+		elif f.kind != "raider" and f.mode == Monster.HUNT:
+			close = maxf(close, clampf(1.1 - d / 32.0, 0.0, 0.9))
+	Sfx.music_intensity(maxf(close, 0.22 if is_night() else 0.0))
+	_howl_t -= delta
+	if _howl_t <= 0.0:
+		_howl_t = randf_range(14.0, 30.0) if is_night() else randf_range(35.0, 80.0)
+		var a := randf() * TAU
+		Sfx.play3d("howl", at + Vector3(cos(a), 0, sin(a)) * randf_range(60.0, 130.0), 0.0, randf_range(0.75, 1.15))
+	for id: int in fires:
+		Sfx.loop3d("fire%d" % id, "fire", fires[id]["pos"])
+	_scare_t -= delta
+	if _scare_t <= 0.0 and not v["dead"]:
+		_scare_t = randf_range(22.0, 50.0) if is_night() else randf_range(60.0, 120.0)
+		_scare(at, ins)
+
+
+## Things that go bump in the night. Nothing to do with the rules: each player gets their own.
+func _scare(at: Vector3, ins: bool) -> void:
+	var behind := at + me.cam.global_basis.z * 1.6
+	if not ins or not is_night():
+		Sfx.play3d("whisper", behind, 0.0, randf_range(0.8, 1.1))
+		return
+	match randi() % 4:
+		0:
+			world.bunker.blackout = randf_range(1.2, 2.6)
+			Sfx.play3d("bang", at + Vector3(0, 3, 0), -6.0, 0.6)
+		1:
+			Sfx.play3d("scratch", Vector3(clampf(at.x, -4, 4), Bunker.H2 + 0.6, clampf(at.z, -3, 3)), 3.0, randf_range(0.8, 1.1))
+		2:
+			Sfx.play3d("whisper", behind, 2.0, randf_range(0.75, 1.0))
+		3:
+			for i in 4:
+				Sfx.play3d("footstep", Vector3(clampf(at.x, -4, 4) + i * 0.7 - 1.0, Bunker.H2 + 0.5, at.z), 6.0, 0.5)
+
+
+# ================================================================= the host's world
+func _host_tick(delta: float) -> void:
+	_clock(delta)
+	_door_and_fog(delta)
+	for id: int in vit:
+		_vitals(id, delta)
+	_population(delta)
+	_raids()
+	_visitors()
+	_run_traps(delta)
+	_run_cave(delta)
+	_check_over(delta)
+
+
+func _clock(delta: float) -> void:
+	var night := is_night()
+	var rate := (24.0 - (GD.DUSK - GD.DAWN)) / GD.NIGHT_LEN if night else (GD.DUSK - GD.DAWN) / GD.DAY_LEN
+	rate *= float(Settings.arg("speed", "1"))
+	var before: float = st["hour"]
+	st["hour"] = fmod(before + rate * delta, 24.0)
+	if before < GD.DUSK - 1.5 and st["hour"] >= GD.DUSK - 1.5:
+		tell("msg", ["It's getting dark. Get back to the bunker!", "warn"])
+	night = is_night()
+	if night and not _was_night:
+		_spawn_t = 4.0
+		tell("msg", ["NIGHT %d. They're hunting. Shut the door!" % st["day"], "bad"])
+		tell("sound2", ["alarm", 0.0])
+	elif _was_night and not night:
+		_morning()
+	_was_night = night
+
+
+func _morning() -> void:
+	var survived: int = st["day"]
+	st["day"] += 1
+	tell("morning", [survived])
+	_intel_tonight = 0
+	st["intel"] += 1
+	tell("msg", ["You watched where they came from: +1 intel", ""])
+	var keep := GD.day_monsters(st["day"])
+	var n := 0
+	for uid: int in foes:
+		var f: Foe = foes[uid]
+		if f is Monster and not f.cave:
+			n += 1
+			f.angry_t = 0.0
+			if n > keep or f.global_position.length() < 30.0:
+				f.go_home()
+			elif f.mode != Monster.MELT:
+				f.mode = Monster.CALM
+				f.home = f.global_position
+	# some cupboards have something in them again
+	var rng := RandomNumberGenerator.new()
+	for i: int in empty.keys():
+		if rng.randf() < GD.RESTOCK and nearest_person(world.containers[i]["pos"], 12.0) == null:
+			empty.erase(i)
+	# anybody still down gets back up in the bunker
+	for id: int in vit:
+		var v: Dictionary = vit[id]
+		if v["dead"]:
+			v["dead"] = false
+			v["torn"] = 0
+			v["hp"] = GD.REVIVE_HP
+			v["food"] = maxf(v["food"], 30.0)
+			v["water"] = maxf(v["water"], 30.0)
+			tell("wake", [], id)
+			tell("msg", ["%s made it to morning" % Net.player_name(id), "good"])
+	_lists_dirty = true
+	_plan_day()
+	_save()
+
+
+func _plan_day() -> void:
+	_raid_hour = -1.0
+	var day: int = st["day"]
+	if day == 2 or (day == 1 and Net.cfg["difficulty"] == "hard"):
+		_raid_hour = 13.0
+	elif day > 2 and randf() < 0.75:
+		_raid_hour = randf_range(9.0, 17.5)
+	_trader_hour = -1.0
+	if day >= int(st["no_trader"]) and (day == 2 or (day > 2 and randf() < 0.5)):
+		_trader_hour = 9.5 if day == 2 else randf_range(8.5, 15.5)
+		if absf(_trader_hour - _raid_hour) < 1.5:
+			_trader_hour = _raid_hour - 2.0 if _raid_hour > 11.0 else _raid_hour + 2.0
+		_trader_fake = day >= 4 and randf() < GD.FAKE_TRADER
+
+
+func _door_and_fog(delta: float) -> void:
+	var open: bool = st["door_open"] or st["broken"]
+	st["door_t"] = st["door_t"] + delta if open else 0.0
+	if st["door_t"] > GD.DOOR_LIMIT:
+		if st["fog"] <= 0.0:
+			tell("msg", ["THE FOG IS GETTING IN! Shut the door!", "bad"])
+			tell("sound2", ["alarm", 0.0])
+		st["fog"] = minf(1.0, st["fog"] + delta / GD.FOG_FILL)
+	elif not open:
+		if st["fog"] > 0.0:
+			st["fog"] = maxf(0.0, st["fog"] - delta / GD.FOG_CLEAR)
+			if st["fog"] == 0.0:
+				tell("msg", ["The air's clean again", "good"])
+	_bang_t -= delta
+
+
+func in_fog(p: Player) -> bool:
+	return not p.inside() or st["fog"] > GD.FOG_HURTS
+
+
+func _vitals(id: int, delta: float) -> void:
+	var v: Dictionary = vit[id]
+	if v["dead"] or not people_nodes.has(id):
+		return
+	var p: Player = people_nodes[id]
+	var busy := 1.5 if p.moving.length() > GD.WALK + 0.8 else 1.0
+	v["food"] = maxf(0.0, v["food"] - GD.FOOD_DRAIN * diff["drain"] * busy * delta)
+	v["water"] = maxf(0.0, v["water"] - GD.WATER_DRAIN * diff["drain"] * busy * delta)
+	var loss := 0.0
+	if v["food"] <= 0.0:
+		loss += GD.STARVE
+	if v["water"] <= 0.0:
+		loss += GD.STARVE
+	var breathing := not in_fog(p)
+	if not breathing and v["has"] and v["on"]:
+		breathing = true
+		if counts_filters():
+			v["filter"] -= delta
+			if v["filter"] <= 0.0:
+				if v["pack"]["filter"] > 0:
+					v["pack"]["filter"] -= 1
+					v["filter"] = GD.FILTER_LIFE
+					tell("got", ["New filter in"], id)
+				else:
+					v["filter"] = 0.0
+					breathing = false
+		if v["glass"] <= 0.0:                # smashed: it leaks
+			loss += 1.2
+	if not breathing:
+		loss += GD.FOG_DAMAGE * (1.0 if not p.inside() else st["fog"])
+		v["sick"] = true
+	else:
+		v["sick"] = false
+	if maxf(absf(p.global_position.x), absf(p.global_position.z)) > GD.EDGE and not Cave.inside(p.global_position):
+		loss += 7.0
+	if loss > 0.0:
+		v["hp"] -= loss * delta
+		v["why"] = "the fog" if v["sick"] else "hunger and thirst"
+	elif v["food"] > 35.0 and v["water"] > 35.0:
+		v["hp"] = minf(GD.HP, v["hp"] + 0.9 * delta)
+	if v["hp"] <= 0.0:
+		_die(id, v.get("why", "the fog"))
+
+
+## rip: what it does to them if it kills them (1 torn open, 2 ripped apart)
+func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0) -> void:
+	if who is Foe:
+		(who as Foe).take_hit(dmg * 1.6, 0.0, from, 0, rip)
+		return
+	var id: int = who.id
+	if not vit.has(id) or vit[id]["dead"]:
+		return
+	var v: Dictionary = vit[id]
+	dmg *= diff["hurt"]
+	var taken := minf(v["armor"], dmg * GD.ARMOR_TAKES)
+	v["armor"] -= taken
+	v["hp"] -= dmg - taken
+	if v["on"] and v["glass"] > 0.0:
+		var was: float = v["glass"]
+		v["glass"] = maxf(0.0, was - dmg * 0.7)
+		if int(was / 20.0) != int(v["glass"] / 20.0):
+			tell("sound2", ["glass", 0.0], id)
+		if v["glass"] <= 0.0:
+			tell("no", ["Your mask is smashed and leaking! Get new glass at the bunker."], id)
+	tell("hurt", [dmg, from], id)
+	tell("blood", [who.global_position + Vector3(0, 1.2, 0), (who.global_position - from).normalized(), clampf(dmg / 25.0, 0.3, 1.5), false])
+	sound("bite" if rip > 0 else "squelch", who.global_position + Vector3.UP, 0.0, 1.0)
+	if v["hp"] <= 0.0:
+		v["torn"] = rip
+		_die(id, by)
+
+
+func _die(id: int, why: String) -> void:
+	var v: Dictionary = vit[id]
+	v["hp"] = 0.0
+	v["dead"] = true
+	tell("msg", ["%s is down! (%s)" % [Net.player_name(id), why], "bad"])
+	sound("scream" if int(v["torn"]) > 0 else "hurt", people_nodes[id].global_position + Vector3.UP, 3.0, randf_range(0.85, 1.1))
+
+
+func _check_over(delta: float) -> void:
+	if people_nodes.is_empty() or not people().is_empty():
+		_over_t = 0.0
+		return
+	# on your own you can use your own medikit
+	if vit.size() == 1 and (vit.values()[0] as Dictionary)["pack"]["medikit"] > 0:
+		return
+	_over_t += delta
+	if _over_t > 4.0:
+		st["over"] = true
+		tell("over", [st["day"] - 1])
+
+
+# ================================================================= monsters
+func _population(delta: float) -> void:
+	_spawn_t -= delta
+	if _spawn_t > 0.0 or not world.nav_ready or Settings.has_arg("no-foes"):
+		return
+	var n := 0
+	for uid: int in foes:
+		if foes[uid] is Monster and not foes[uid].cave and not foes[uid].leaving and foes[uid].mode != Monster.MELT:
+			n += 1
+	if is_night():
+		_spawn_t = randf_range(3.0, 7.0)
+		if n < GD.night_monsters(st["day"], vit.size(), diff["many"]):
+			_spawn_monster(true)
+	else:
+		_spawn_t = randf_range(6.0, 12.0)
+		if n < GD.day_monsters(st["day"]):
+			_spawn_monster(false)
+
+
+func _spawn_monster(night: bool) -> void:
+	if Settings.has_arg("no-foes"):
+		return
+	var at := Vector3.ZERO
+	for i in 20:
+		var a := randf() * TAU
+		at = Vector3(cos(a), 0, sin(a)) * (randf_range(46.0, 66.0) if night else randf_range(34.0, 105.0))
+		at = wander_point(at, 5.0)
+		if nearest_person(at, 26.0) == null and not Bunker.inside(at):
+			break
+	spawn_foe(pick_kind(), at)
+
+
+func pick_kind() -> String:
+	var day: int = st["day"]
+	var r := randf()
+	if day >= 3 and r < minf(0.05 + 0.025 * day, 0.2):
+		return "brute"
+	return "crawler" if r > 0.62 else "stalker"
+
+
+func spawn_foe(kind: String, at: Vector3) -> Foe:          # (tests use this too)
+	var uid := _next_uid
+	_next_uid += 1
+	return _make_foe(uid, kind, at, false)
+
+
+func _make_foe(uid: int, kind: String, at: Vector3, puppet: bool) -> Foe:
+	var f: Foe
+	if kind == "raider":
+		f = Raider.new()
+		(f as Raider).start(self, uid, at, puppet)
+	elif kind == "trader":
+		f = Trader.new()
+		(f as Trader).start(self, uid, at, puppet)
+	elif kind == "egg":
+		f = Egg.new()
+		(f as Egg).start(self, uid, at, puppet)
+	elif kind == "mother":
+		f = Mother.new()
+		(f as Mother).start(self, uid, at, puppet)
+		_mother = f as Mother
+	else:
+		f = Monster.new()
+		(f as Monster).start(self, uid, kind, at, puppet)
+	foes[uid] = f
+	add_child(f)
+	return f
+
+
+func remove_foe(f: Foe) -> void:
+	foes.erase(f.uid)
+	f.queue_free()
+
+
+func foes_near(at: Vector3, r: float) -> Array:
+	var out: Array = []
+	for uid: int in foes:
+		if (foes[uid] as Node3D).global_position.distance_squared_to(at) < r * r:
+			out.append(foes[uid])
+	return out
+
+
+## Who this monster goes for: the nearest person, or a raider; people behind a shut door count as further away.
+func prey_for(m: Foe) -> Node3D:
+	var best: Node3D = null
+	var near := INF if is_night() else 55.0
+	for p: Node3D in people():
+		var d := m.global_position.distance_to(p.global_position)
+		if p.inside() and not m.inside() and not way_in():
+			d += 25.0
+			if not is_night():
+				m.angry_t -= 0.05          # it soon loses interest by day
+		if d < near:
+			near = d
+			best = p
+	for uid: int in foes:
+		var f: Foe = foes[uid]
+		if f is Raider and f.mode != Raider.DOWN:
+			var d := m.global_position.distance_to(f.global_position)
+			if d < minf(near, 30.0):
+				near = d
+				best = f
+	return best
+
+
+func find_path(a: Vector3, b: Vector3) -> PackedVector3Array:
+	if not world.nav_ready:
+		return PackedVector3Array()
+	return NavigationServer3D.map_get_path(get_world_3d().navigation_map, a, b, true)
+
+
+func wander_point(around: Vector3, r: float) -> Vector3:
+	var p := around + Vector3(randf_range(-r, r), 0, randf_range(-r, r))
+	p.x = clampf(p.x, -112.0, 112.0)
+	p.z = clampf(p.z, -112.0, 112.0)
+	p.y = 0.0
+	if Cave.near(Vector2(p.x, p.z), 3.0):
+		p += Vector3(1, 0, 1) * (maxf(Cave.HI - p.x, Cave.HI - p.z) + 6.0)
+	if absf(p.x) < 8.0 and absf(p.z) < 8.0:
+		p += (p.normalized() if p.length() > 0.1 else Vector3.RIGHT) * 10.0
+	if world.nav_ready and NavigationServer3D.map_get_iteration_id(get_world_3d().navigation_map) > 0:
+		p = NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, p)
+	return p
+
+
+func clear_line(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func hurt_door(dmg: float, big: bool) -> void:
+	if st["broken"]:
+		return
+	var worse := clampf(0.22 + 0.18 * st["day"], 0.4, 1.3)         # the first nights are gentle
+	st["door_hp"] = maxf(0.0, st["door_hp"] - dmg * diff["door"] * worse)
+	if _bang_t <= 0.0:
+		_bang_t = 0.25
+		sound("bang", Bunker.DOOR_POS, 2.0 if big else -3.0, 0.8 if big else randf_range(0.95, 1.2))
+	if st["door_hp"] <= 0.0:
+		st["broken"] = true
+		st["door_open"] = true
+		st["door_t"] = maxf(st["door_t"], 4.0)
+		sound("door_break", Bunker.DOOR_POS, 3.0, 1.0)
+		tell("msg", ["THE DOOR IS DOWN! Hold E to fix it!", "bad"])
+
+
+# ================================================================= raiders
+func _raids() -> void:
+	if _raid_hour < 0.0 or st["hour"] < _raid_hour or is_night() or Settings.has_arg("no-foes"):
+		return
+	_raid_hour = -1.0
+	start_raid(GD.raid_size(st["day"], vit.size(), diff["raid"]))
+
+
+func start_raid(n: int) -> void:
+	_raid_dir = 1.0 if randf() < 0.5 else -1.0
+	st["raid"] = n
+	_raid_told = false
+	for i in n:
+		spawn_foe("raider", Vector3(_raid_dir * (70.0 + 2.5 * i), 0.1, World.ROAD_Z + (i % 2) * 2.0 - 1.0))
+	tell("msg", ["RAIDERS on the road! They want your food and water.", "bad"])
+	tell("sound2", ["alarm", 0.0])
+
+
+## He's got to the shelves: he takes what he can carry.
+func raider_takes(r: Raider) -> void:
+	var got := {"food": mini(3, st["food"]), "water": mini(3, st["water"]), "scrap": 0}
+	if got["food"] + got["water"] == 0:
+		got["scrap"] = mini(5, st["scrap"])
+	for k: String in got:
+		st[k] -= got[k]
+	r.loot = got
+	if r.carrying():
+		tell("msg", ["A raider has your %s! Stop them!" % list_items(got), "bad"])
+
+
+func raider_left(r: Raider) -> void:
+	if r.carrying():
+		tell("msg", ["A raider got away with %s" % list_items(r.loot), "bad"])
+	remove_foe(r)
+	_raid_count(r)
+
+
+func raider_down(r: Raider, by := 0) -> void:
+	if by > 0:
+		st["raiders"] += 1
+	var has := {"food": r.loot["food"], "water": r.loot["water"], "scrap": r.loot["scrap"] + randi_range(2, 4)}
+	has["mil"] = randi_range(3, 9)
+	if counts_filters() and randf() < 0.5:
+		has["filter"] = 1
+	if randf() < 0.4:
+		has["medikit"] = 1
+	if randf() < 0.35:
+		has["food"] += 1
+	if randf() < 0.35:
+		has["water"] += 1
+	if randf() < 0.2:
+		has["mask"] = 1
+	if randf() < 0.6 or not _raid_told:          # at least one of them has a map or a notebook on them
+		_raid_told = true
+		has["intel"] = 1
+	drop_bag(r.global_position + Vector3(sin(r.yaw), 0, cos(r.yaw)) * 0.9, has)      # (beside them, not in them)
+	_raid_count(r)
+
+
+# ================================================================= the trader, the radio and supply drops
+func counts_filters() -> bool:
+	return Net.cfg["difficulty"] == "hard"
+
+
+func _visitors() -> void:
+	if _trader_hour < 0.0 or st["hour"] < _trader_hour or is_night() or Settings.has_arg("no-foes"):
+		return
+	_trader_hour = -1.0
+	send_trader(_trader_fake)
+
+
+func send_trader(fake: bool) -> Trader:
+	var t := spawn_foe("trader", Vector3(-66.0, 0.1, World.ROAD_Z)) as Trader
+	t.fake = fake
+	return t
+
+
+## It was never a trader.
+func trader_turns(t: Trader) -> void:
+	var at := t.global_position
+	remove_foe(t)
+	tell("msg", ["THAT'S NO TRADER!", "bad"])
+	tell("sound2", ["alarm", 0.0])
+	st["raid"] = 3
+	_raid_told = false
+	var r := spawn_foe("raider", at) as Raider
+	r._shot_t = 0.4
+	for i in 2:
+		spawn_foe("raider", Vector3(-24.0 - 3.0 * i, 0.1, World.ROAD_Z + i))
+
+
+func trader_killed(t: Trader, by: int) -> void:
+	drop_bag(t.global_position, {"mil": randi_range(8, 16), "food": 2, "water": 2, "medikit": 1, "flare": 3})
+	if by > 0:
+		st["no_trader"] = st["day"] + 5
+		tell("msg", ["You killed a trader. Word gets around: nobody will come for days.", "warn"])
+
+
+func trader_here(p: Player) -> bool:
+	for uid: int in foes:
+		var f: Foe = foes[uid]
+		if f is Trader and f.mode == Trader.WAIT and not f.fake and f.global_position.distance_to(p.global_position) < 4.6:
+			return true
+	return false
+
+
+static func clock(h: float) -> String:
+	return "%d o'clock" % int(roundf(h))
+
+
+## The radio: once a day it tells you what's coming, and every third day somebody drops supplies.
+func _listen(id: int) -> void:
+	if int(st["radio_day"]) == int(st["day"]):
+		tell("sound2", ["static", 0.0], id)
+		tell("no", ["Nothing but static. Try again tomorrow."], id)
+		return
+	st["radio_day"] = st["day"]
+	tell("sound2", ["static", 0.0])
+	var says: Array = []
+	if _raid_hour > 0.0:
+		says.append("...men with guns, moving on the valley road. They'll be with you around %s..." % clock(_raid_hour))
+	if _trader_hour > 0.0:
+		says.append("...a trader's walking your way today. Look for the lantern. No lantern, don't open up...")
+	if int(st["day"]) % 3 == 0:
+		var at := Vector3.ZERO
+		for i in 30:
+			var a := randf() * TAU
+			at = wander_point(Vector3(cos(a), 0, sin(a)) * randf_range(38.0, 78.0), 4.0)
+			if world._free(Vector2(at.x, at.z), 2.0):
+				break
+		drop_bag(at, {"food": 2, "water": 2, "medikit": 1, "scrap": 8, "mil": 15, "flare": 2})
+		_drop_bag = _next_uid - 1
+		st["drop"] = at
+		says.append("...dropping supplies near you. It's marked. Get there before somebody else does...")
+	if says.is_empty():
+		says.append(["...anyone still out there... stay indoors tonight...", "...they come from the north-west. All of them. Don't go up there...", "...if you can hear this, you're not the last...", "...the fog was thicker today. It's growing..."][randi() % 4])
+	tell("story", [says])
+
+
+func _raid_count(gone: Raider) -> void:
+	var left := 0
+	for uid: int in foes:
+		if foes[uid] is Raider and foes[uid] != gone and foes[uid].mode != Raider.DOWN:
+			left += 1
+	if st["raid"] > 0 and left == 0:
+		tell("msg", ["The raiders are gone", "good"])
+		st["raid"] = 0
+	elif left == 1 and st["raid"] >= 3:
+		for uid: int in foes:            # the last one loses their nerve
+			if foes[uid] is Raider and foes[uid].mode != Raider.DOWN:
+				foes[uid].mode = Raider.RUN
+	if left > 0:
+		st["raid"] = maxi(st["raid"], 1)
+
+
+func foe_shot(f: Foe, end: Vector3) -> void:
+	tell("fshot", [f.uid, end])
+
+
+func drop_bag(at: Vector3, has: Dictionary) -> void:
+	var id := _next_uid
+	_next_uid += 1
+	bags[id] = {"id": id, "pos": Vector3(at.x, maxf(at.y, 0.0), at.z), "has": has, "node": null}
+	for old: int in bags.keys():             # only the newest 30 are kept
+		if bags.size() <= 30:
+			break
+		if old != _drop_bag:
+			if bags[old]["node"]:
+				bags[old]["node"].queue_free()
+			bags.erase(old)
+	_lists_dirty = true
+	_show_lists()
+
+
+static func list_items(d: Dictionary) -> String:
+	var names := {"food": "food", "water": "water", "scrap": "scrap", "medikit": "medikit", "mask": "gas mask", "intel": "INTEL", "mil": "army rounds", "flare": "flares", "filter": "filter", "fire": "Fire Bomb",
+		"mine": "Land Mine", "sensor": "Motion Sensor"}
+	var parts: PackedStringArray = []
+	for k: String in names:
+		if int(d.get(k, 0)) > 0:
+			parts.append("%d %s" % [d[k], names[k]])
+	return ", ".join(parts) if parts.size() > 0 else "nothing"
+
+
+# ================================================================= traps
+func lure_for(m: Foe) -> Variant:
+	var best: Variant = null
+	var near := GD.LURE_RANGE
+	for id: int in traps:
+		var tr: Dictionary = traps[id]
+		if tr["kind"] == "lure" and tr["on"] > 0.0:
+			var d := m.global_position.distance_to(tr["pos"])
+			if d < near:
+				near = d
+				best = tr
+	return best
+
+
+func hurt_lure_near(at: Vector3, dmg: float) -> void:
+	for id: int in traps.keys():
+		var tr: Dictionary = traps[id]
+		if tr["kind"] == "lure" and tr["pos"].distance_to(at) < 4.0:
+			tr["hp"] -= dmg
+			sound("bang", tr["pos"] + Vector3.UP, -8.0, 1.7)
+			if tr["hp"] <= 0.0:
+				_break_trap(id)
+			return
+
+
+func _break_trap(id: int) -> void:
+	var tr: Dictionary = traps[id]
+	sound("debris", tr["pos"], 0.0, 1.0)
+	tell("msg", ["They smashed your %s" % GD.TRAPS[tr["kind"]]["name"], "warn"])
+	if tr["node"]:
+		tr["node"].queue_free()
+	traps.erase(id)
+	_lists_dirty = true
+
+
+func _run_traps(delta: float) -> void:
+	for id: int in traps.keys():
+		if not traps.has(id):
+			continue
+		var tr: Dictionary = traps[id]
+		match tr["kind"]:
+			"lure":
+				if tr["on"] > 0.0:
+					tr["on"] = maxf(0.0, tr["on"] - delta)
+					if tr["on"] == 0.0:
+						_lists_dirty = true
+			"turret":
+				tr["wait"] = float(tr.get("wait", 0.0)) - delta
+				if tr["wait"] <= 0.0:
+					tr["wait"] = 0.16
+					_turret(tr)
+			"shock":
+				tr["on"] = maxf(0.0, tr["on"] - delta)
+				if tr["on"] <= 0.0:
+					_shock(tr)
+			"charge":
+				tr["on"] -= delta
+				if tr["on"] <= 0.0:
+					_explode(id)
+			"mine":
+				for f: Foe in foes_near(tr["pos"], 1.5):
+					if (f is Monster and f.mode in [Monster.HUNT, Monster.LURED, Monster.FLEE]) or (f is Raider and f.mode != Raider.DOWN):
+						_explode(id, GD.MINE_DMG, GD.MINE_R)
+						break
+
+
+func _turret(tr: Dictionary) -> void:
+	if tr["ammo"] <= 0:
+		return
+	var from: Vector3 = tr["pos"] + Vector3(0, 0.85, 0)
+	var best: Foe = null
+	var near := GD.TURRET_RANGE
+	for f: Foe in foes_near(from, GD.TURRET_RANGE):
+		var foe := (f is Raider and f.mode != Raider.DOWN) or (f is Monster and f.mode in [Monster.HUNT, Monster.LURED])
+		if not foe:
+			continue
+		var d := from.distance_to(f.global_position)
+		if d < near and clear_line(from, f.global_position + Vector3(0, f.height * 0.6, 0)):
+			near = d
+			best = f
+	if best == null:
+		return
+	tr["ammo"] -= 1
+	if tr["ammo"] == 0:
+		tell("msg", ["A Scare Gun is out of ammo", "warn"])
+		_lists_dirty = true
+	var at := best.global_position + Vector3(0, best.height * 0.6, 0)
+	tell("tshot", [tr["id"], at + Vector3(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2), randf_range(-0.2, 0.2))])
+	best.take_hit(GD.TURRET_DMG, GD.TURRET_DMG, from, 0)
+
+
+func _shock(tr: Dictionary) -> void:
+	for f: Foe in foes_near(tr["pos"], 1.15):
+		if (f is Monster and not f.mode in [Monster.CALM, Monster.MELT]) or (f is Raider and f.mode != Raider.DOWN):
+			tr["on"] = GD.SHOCK_REST
+			tell("zap", [tr["pos"]])
+			f.take_hit(GD.SHOCK_DMG, 0.0, tr["pos"], 0)
+			if f is Monster:
+				f.stun(2.2)
+			return
+
+
+func _show_traps(delta: float) -> void:
+	for id: int in traps:
+		var tr: Dictionary = traps[id]
+		var n: Node3D = tr["node"]
+		if n == null:
+			continue
+		var lamp := n.find_child("Light", true, false) as OmniLight3D
+		match tr["kind"]:
+			"lure":
+				if not host:
+					tr["on"] = maxf(0.0, tr["on"] - delta)
+				if tr["on"] > 0.0:
+					Sfx.loop3d("lure%d" % id, "screamer", n.global_position + Vector3.UP)
+					n.rotation.z = 0.05 * sin(Time.get_ticks_msec() * 0.06)
+				else:
+					n.rotation.z = 0.0
+				lamp.light_energy = (2.0 + 2.0 * sin(Time.get_ticks_msec() * 0.02)) if tr["on"] > 0.0 else 0.2
+			"turret":
+				tr["aim_t"] = float(tr.get("aim_t", 0.0)) - delta
+				var head := n.get_node("Head") as Node3D
+				if tr["aim_t"] > 0.0:
+					var to: Vector3 = (tr["aim"] as Vector3) - head.global_position
+					head.rotation.y = lerp_angle(head.rotation.y, atan2(-to.x, -to.z) - n.rotation.y, clampf(delta * 14.0, 0.0, 1.0))
+				else:
+					head.rotation.y += delta * 0.7 * sin(Time.get_ticks_msec() * 0.0006)
+				lamp.light_energy = 0.5 if tr["ammo"] > 0 else 0.0
+			"charge":
+				tr["tick"] = float(tr.get("tick", 0.0)) - delta
+				if not host:
+					tr["on"] = maxf(0.0, tr["on"] - delta)
+				if tr["tick"] <= 0.0:
+					tr["tick"] = clampf(tr["on"] * 0.16, 0.08, 0.8)
+					lamp.light_energy = 6.0
+					Sfx.play3d("fuse", n.global_position + Vector3.UP, 0.0, 1.0 + 0.4 * (1.0 - tr["on"] / GD.CHARGE_FUSE))
+				lamp.light_energy = move_toward(lamp.light_energy, 0.2, delta * 30.0)
+
+
+# ================================================================= intel, the cave and the Mother
+func intel_goal(step: int) -> int:
+	return GD.intel_needed(step - 1, Net.cfg["difficulty"])
+
+
+## How much the board has told you: 0..3 (fire, the cave, the heart).
+func intel_step() -> int:
+	var n := 0
+	for s in GD.INTEL.size():
+		if int(st["intel"]) >= intel_goal(s + 1):
+			n = s + 1
+	return n
+
+
+## A monster's dead. At night, what's left of it can tell you something.
+func monster_down(m: Foe, by: int) -> void:
+	if by > 0:
+		st["kills"] += 1
+	if not m.cave and is_night() and randf() < (0.45 if m.kind == "brute" else 0.16) and _intel_tonight < 2:
+		_intel_tonight += 1
+		drop_bag(m.global_position, {"intel": 1})
+
+
+func cave_foes() -> int:
+	var n := 0
+	for uid: int in foes:
+		if foes[uid] is Monster and foes[uid].cave:
+			n += 1
+	return n
+
+
+func cave_prey(at: Vector3, r: float) -> bool:
+	for p: Node3D in people():
+		if Cave.inside(p.global_position) and p.global_position.distance_to(at) < r:
+			return true
+	return false
+
+
+## The way in is open: everything that lives in there.
+func _fill_cave() -> void:
+	for at: Vector3 in Cave.EGGS:
+		spawn_foe("egg", at)
+	for i in Cave.GUARDS.size():
+		var m := spawn_foe(["stalker", "stalker", "crawler", "stalker", "brute"][i], Cave.GUARDS[i]) as Monster
+		m.cave = true
+		m.home = Cave.GUARDS[i]
+		m.rest = 999.0
+	if st["mother"]:
+		spawn_foe("mother", Cave.THRONE)
+
+
+func _run_cave(delta: float) -> void:
+	if st["cave"] and not _filled and world.nav_ready:
+		_filled = true
+		_fill_cave()
+	# the source won't go quietly: it keeps growing more of them until it's gone
+	if not st["mother"]:
+		_grow_t -= delta
+		if _grow_t <= 0.0:
+			_grow_t = 9.0
+			if cave_prey(Cave.LAB, 30.0) and cave_foes() < 2 + vit.size():
+				var m := spawn_foe("crawler", Cave.DEN) as Monster
+				m.cave = true
+				m.provoke(Cave.LAB)
+				m.angry_t = 120.0
+		if not st["log"]:
+			for p: Node3D in people():
+				if p.global_position.distance_to(Cave.LAB) < 6.0:
+					st["log"] = true
+					tell("log")
+	st["boss"] = clampf(_mother.hp / _mother.max_hp, 0.0, 1.0) if _mother and is_instance_valid(_mother) and _mother.mode != Mother.SLEEP else -1.0
+	if not _cave_seen and st["cave"]:
+		for p: Node3D in people():
+			if Cave.inside(p.global_position):
+				_cave_seen = true
+				tell("msg", ["Something in here is breathing.", "bad"])
+	for i in range(_dangers.size() - 1, -1, -1):
+		var d: Array = _dangers[i]
+		d[0] -= delta
+		if d[0] <= 0.0:
+			_dangers.remove_at(i)
+			for p: Node3D in people():
+				if Vector2(p.global_position.x - d[1].x, p.global_position.z - d[1].z).length() < float(d[2]) + 0.2:
+					hurt_person(p, d[3], Cave.THRONE, "the Mother", 2 if d[4] == "slam" else 1)
+			sound("squelch" if d[4] == "spit" else "monster_slam", d[1], 0.0, 1.0)
+	for id: int in fires.keys():
+		var f: Dictionary = fires[id]
+		f["t"] -= delta
+		if f["t"] <= 0.0:
+			fires.erase(id)
+			continue
+		for m: Foe in foes_near(f["pos"], GD.FIRE_R + (2.0 if _mother else 0.0)):
+			if m.global_position.distance_to(f["pos"]) > GD.FIRE_R + m.radius:
+				continue
+			m.take_hit(GD.FIRE_DPS * delta * (4.0 if m is Egg else 1.0), 0.0, f["pos"], 1)
+			if m is Monster and m.mode != Monster.FLEE and m.mode != Monster.MELT:
+				m.run_away(f["pos"], 7.0)
+		for p: Node3D in people():
+			if p.global_position.distance_to(f["pos"]) < GD.FIRE_R - 0.4:
+				vit[p.id]["hp"] -= 9.0 * delta
+
+
+## The Mother is about to hit this spot: everybody sees the red ring.
+func danger(at: Vector3, r: float, time: float, dmg: float, kind: String) -> void:
+	_dangers.append([time, Vector3(at.x, 0, at.z), r, dmg, kind])
+	tell("danger", [Vector3(at.x, 0.05, at.z), r, time, kind])
+
+
+## She screams: more of them come, and her chest opens.
+func mother_calls(n: int) -> void:
+	tell("msg", ["HER CHEST IS OPEN! SHOOT THE HEART!" if intel_step() >= 3 else "SHE'S CALLING THEM!", "bad"])
+	for i in n:
+		if cave_foes() < 7 + 2 * vit.size():
+			var a := randf() * TAU
+			var m := spawn_foe("crawler" if i > 0 or randf() < 0.6 else "stalker", Cave.DEN + Vector3(cos(a), 0, sin(a)) * 10.0) as Monster
+			m.cave = true
+			m.provoke(m.global_position)
+			m.angry_t = 120.0
+	for uid: int in foes:
+		if foes[uid] is Egg and randf() < 0.3 and cave_prey(foes[uid].global_position, 16.0):
+			(foes[uid] as Egg).hatch()
+
+
+func mother_dead(m: Mother) -> void:
+	for i in 5:
+		tell("blood", [m.global_position + Vector3(randf_range(-2, 2), 2.5, randf_range(-2, 2)), Vector3(randf_range(-1, 1), 1.0, randf_range(-1, 1)), 3.0, i % 2 == 0])
+	tell("boom", [m.global_position + Vector3(0, 2, 0)])
+	remove_foe(m)
+	_mother = null
+	st["mother"] = false
+	st["boss"] = -1.0
+	for uid: int in foes.keys():                 # the others in here drop with her
+		if foes[uid] is Monster and foes[uid].cave:
+			foes[uid].take_hit(9999.0, 0.0, Cave.DEN, 0)
+	sound("rip", Vector3(-117.9, 2, -95.6), 4.0, 0.6)
+	tell("msg", ["SHE'S DEAD... but the fog's still coming.", "bad"])
+	tell("msg", ["Something has torn open behind her.", "warn"])
+
+
+func win() -> void:
+	for uid: int in foes.keys():
+		remove_foe(foes[uid])
+	st["won"] = true
+	st["boss"] = -1.0
+	for id: int in vit:
+		vit[id]["dead"] = false
+		vit[id]["torn"] = 0
+		vit[id]["hp"] = GD.HP
+	Profile.clear_save()
+	tell("win", [{"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}])
+
+
+## A Fire Bomb in the air: the host works out where it lands, everybody watches it fly.
+func _throw(from: Vector3, dir: Vector3, what := "fire") -> void:
+	var v := dir.normalized() * 13.0 + Vector3(0, 2.6, 0)
+	var at := from
+	var time := 0.0
+	var space := get_world_3d().direct_space_state
+	while time < 4.0:
+		var next := at + v * 0.04
+		v.y -= 12.0 * 0.04
+		time += 0.04
+		var q := PhysicsRayQueryParameters3D.create(at, next, 1 | 4)
+		var r := space.intersect_ray(q)
+		if not r.is_empty():
+			at = r["position"]
+			break
+		at = next
+	var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.3, 0), at + Vector3(0, -8.0, 0), 1))
+	if not down.is_empty():
+		at = down["position"]
+	tell("bottle", [from, dir, time, what])
+	var id := _next_uid
+	_next_uid += 1
+	get_tree().create_timer(time, false).timeout.connect(_land.bind(id, at, what))
+
+
+func _land(id: int, at: Vector3, what: String) -> void:
+	if what == "flare":
+		tell("lit", [at])
+		return
+	fires[id] = {"pos": at, "t": GD.FIRE_TIME}
+	tell("burn", [at, id])
+
+
+func _explode(id: int, power := GD.CHARGE_DMG, wide := GD.CHARGE_R) -> void:
+	var at: Vector3 = traps[id]["pos"]
+	if traps[id]["node"]:
+		traps[id]["node"].queue_free()
+	traps.erase(id)
+	_lists_dirty = true
+	tell("boom", [at + Vector3(0, 0.6, 0)])
+	for f: Foe in foes_near(at, wide + 2.5):
+		var d := maxf(0.0, f.global_position.distance_to(at) - f.radius)
+		if d < wide:
+			f.take_hit(power * (1.0 - 0.6 * d / wide) * (2.0 if f is Mother else 1.0), 100.0, at, 1, 2)
+	for p: Node3D in people():
+		var d: float = p.global_position.distance_to(at)
+		if d < wide and clear_line(at + Vector3(0, 0.8, 0), p.global_position + Vector3(0, 1.2, 0)):
+			hurt_person(p, (150.0 if wide > 5.0 else 70.0) * (1.0 - d / wide), at, "the blast", 2)
+	if wide < 5.0:
+		return
+	if not st["mother"] and at.distance_to(Cave.SOURCE) < GD.CHARGE_R + 1.0:
+		win()
+		return
+	if not st["cave"] and at.distance_to(Vector3(Cave.MOUTH.x, 0, Cave.MOUTH.y)) < 8.0:
+		st["cave"] = true
+		tell("msg", ["THE CAVE IS OPEN", "bad"])
+		sound("mother", Cave.DEN, 6.0, 0.8)
+
+
+# ================================================================= people doing things
+## Ask to do something. kind: what; arg: which. The host decides.
+func do(kind: String, arg: Variant = null) -> void:
+	if host:
+		_act(multiplayer.get_unique_id(), kind, arg)
+	else:
+		_c_do.rpc_id(1, kind, arg)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _c_do(kind: String, arg: Variant) -> void:
+	if host and kind.length() < 24:
+		_act(multiplayer.get_remote_sender_id(), kind, arg)
+
+
+func _near(p: Player, at: Vector3, r := 4.2) -> bool:
+	return p.global_position.distance_to(at) < r
+
+
+func _act(id: int, kind: String, arg: Variant) -> void:
+	if not vit.has(id) or not people_nodes.has(id) or st["over"]:
+		return
+	var v: Dictionary = vit[id]
+	var p: Player = people_nodes[id]
+	var pack: Dictionary = v["pack"]
+	if kind == "selfrevive":
+		if v["dead"] and vit.size() == 1 and pack["medikit"] > 0:
+			pack["medikit"] -= 1
+			_raise(id)
+		return
+	if v["dead"]:
+		return
+	var b := world.bunker
+	match kind:
+		"shot":
+			_shot(id, p, arg)
+		"door":
+			if _near(p, Bunker.DOOR_POS) and not st["broken"]:
+				st["door_open"] = not st["door_open"]
+				sound("door_move", Bunker.DOOR_POS)
+		"fix":
+			if _near(p, Bunker.DOOR_POS) and st["door_hp"] < GD.DOOR_HP:
+				st["door_hp"] = minf(GD.DOOR_HP, st["door_hp"] + GD.DOOR_FIX * 0.25)
+				sound("fix", Bunker.DOOR_POS, -2.0, randf_range(0.9, 1.1))
+				if st["broken"] and st["door_hp"] >= 40.0:
+					st["broken"] = false
+					st["door_open"] = false
+					tell("msg", ["The door's back up!", "good"])
+		"shutter":
+			if typeof(arg) == TYPE_INT and arg in [0, 1] and p.inside():
+				st["shut"][arg] = not st["shut"][arg]
+				sound("shutter", Vector3(-3.0, 1.5, 4.0) if arg == 0 else Vector3(5.0, 1.5, 1.1))
+		"armor":
+			if p.inside():
+				v["armor"] = GD.ARMOR
+				tell("got", ["Armour on"], id)
+		"medikits":
+			if p.inside():
+				if pack["medikit"] >= GD.PACK["medikit"]:
+					tell("no", ["You can carry %d medikits" % GD.PACK["medikit"]], id)
+				elif st["medikits"] > 0:
+					st["medikits"] -= 1
+					pack["medikit"] += 1
+					tell("got", ["+1 medikit"], id)
+				else:
+					tell("no", ["No medikits left. Try the Clinic."], id)
+		"masks":
+			if p.inside():
+				if pack["mask"] > 0:
+					st["masks"] += pack["mask"]
+					pack["mask"] = 0
+					tell("got", ["Spare mask on the hook"], id)
+				elif v["has"] and (v["glass"] < 99.0 or (counts_filters() and (v["filter"] < GD.FILTER_LIFE - 5.0 or pack["filter"] < 1))):
+					v["glass"] = 100.0
+					if counts_filters():
+						v["filter"] = GD.FILTER_LIFE
+						pack["filter"] = maxi(pack["filter"], 1)
+					tell("got", ["New glass in your mask" if not counts_filters() else "New glass, a fresh filter and one spare"], id)
+				elif v["has"]:
+					tell("no", ["You've got yours. Press G to wear it."], id)
+				elif st["masks"] > 0:
+					st["masks"] -= 1
+					v["has"] = true
+					tell("got", ["Gas mask! Press G to put it on before you go out."], id)
+				else:
+					tell("no", ["None left. There are two in the Old House."], id)
+		"mask":
+			if v["has"]:
+				v["on"] = not v["on"]
+				tell("sound2", ["mask_on", 0.0], id)
+			else:
+				tell("no", ["You haven't got a gas mask yet"], id)
+		"food", "water":
+			if p.inside():
+				if pack[kind] > 0:
+					st[kind] += pack[kind]
+					tell("got", ["%d %s on the shelf" % [pack[kind], kind]], id)
+					pack[kind] = 0
+				else:
+					_consume(id, v, kind, st, kind)
+		"table":
+			if p.inside():
+				var did := false
+				for k: String in ["food", "water"]:
+					if v[k] < 92.0 and st[k] > 0:
+						did = _consume(id, v, k, st, k) or did
+				if not did:
+					tell("no", ["You're full" if v["food"] >= 92.0 and v["water"] >= 92.0 else "The shelves are empty. Search the buildings!"], id)
+		"eat":
+			var k: String = "water" if (v["water"] < v["food"] and pack["water"] > 0) or pack["food"] == 0 else "food"
+			if pack[k] > 0:
+				_consume(id, v, k, pack, k)
+			else:
+				tell("no", ["Nothing to eat or drink in your pack"], id)
+		"heal":
+			if pack["medikit"] <= 0:
+				tell("no", ["No medikit in your pack"], id)
+			elif v["hp"] >= GD.HP - 1.0:
+				tell("no", ["You're fine"], id)
+			else:
+				pack["medikit"] -= 1
+				v["hp"] = minf(GD.HP, v["hp"] + GD.MEDIKIT_HEAL)
+				sound("heal", p.global_position + Vector3.UP)
+				tell("got", ["Patched up"], id)
+		"revive":
+			if typeof(arg) == TYPE_INT and vit.has(arg) and vit[arg]["dead"] and _near(p, people_nodes[arg].global_position):
+				if pack["medikit"] > 0:
+					pack["medikit"] -= 1
+					_raise(arg)
+				else:
+					tell("no", ["You need a medikit to revive them"], id)
+		"search":
+			if typeof(arg) == TYPE_INT and arg >= 0 and arg < world.containers.size() and _near(p, world.containers[arg]["pos"]):
+				_search(id, v, arg)
+		"bag":
+			if typeof(arg) == TYPE_INT and bags.has(arg) and _near(p, bags[arg]["pos"]):
+				_give(id, v, bags[arg]["has"])
+				if int(bags[arg]["has"].values().reduce(func(a: int, c: int) -> int: return a + c, 0)) <= 0:
+					if bags[arg]["node"]:
+						bags[arg]["node"].queue_free()
+					bags.erase(arg)
+					if arg == _drop_bag:
+						st["drop"] = Vector3.ZERO
+				_lists_dirty = true
+		"intel":
+			if p.inside() and pack["intel"] > 0:
+				var before := intel_step()
+				st["intel"] += pack["intel"]
+				tell("got", ["%d intel on the board" % pack["intel"]], id)
+				pack["intel"] = 0
+				tell("intel", [], id)
+				for s in range(before, intel_step()):
+					tell("msg", [GD.INTEL_SAYS[s][0], "big"])
+					tell("msg", [GD.INTEL_SAYS[s][1], "good"])
+		"radio":
+			if p.inside():
+				_listen(id)
+		"ping":
+			if typeof(arg) == TYPE_VECTOR3 and (arg as Vector3).is_finite() and p.global_position.distance_to(arg) < 140.0:
+				tell("ping", [id, arg])
+		"say":
+			if typeof(arg) == TYPE_INT and arg >= 0 and arg < Hud.SAYINGS.size():
+				tell("say", [id, arg])
+		"stab":
+			if typeof(arg) == TYPE_INT and foes.has(arg):
+				var f: Foe = foes[arg]
+				if f.global_position.distance_to(p.global_position) < GD.KNIFE["reach"] + f.radius + 0.6:
+					var calm := (f is Monster and f.mode in [Monster.CALM, Monster.WARN]) or (f is Raider and f.target == null)
+					hush = true
+					f.take_hit(GD.KNIFE["sneak"] if calm else GD.KNIFE["dmg"], 6.0, p.global_position, id)
+					hush = false
+					sound("stab", f.global_position + Vector3.UP)
+		"flare":
+			if typeof(arg) == TYPE_ARRAY and arg.size() == 2 and typeof(arg[0]) == TYPE_VECTOR3 and typeof(arg[1]) == TYPE_VECTOR3:
+				if pack["flare"] <= 0:
+					tell("no", ["No flares. Make some at the workbench."], id)
+				elif (arg[0] as Vector3).is_finite() and (arg[1] as Vector3).is_finite() and _near(p, arg[0]):
+					pack["flare"] -= 1
+					_throw(arg[0], (arg[1] as Vector3).limit_length(1.0), "flare")
+		"mod":
+			if p.inside() and typeof(arg) == TYPE_ARRAY and arg.size() == 2:
+				_fit(id, str(arg[0]), str(arg[1]))
+		"buy", "sell":
+			if typeof(arg) == TYPE_INT and trader_here(p):
+				_trade(id, v, kind == "buy", arg)
+		"log":
+			if not st["mother"] and _near(p, Cave.LOG):
+				tell("log")
+		"charges":
+			if not st["mother"] and _near(p, Cave.CRATE):
+				if pack["charge"] >= GD.PACK["charge"]:
+					tell("no", ["You've got enough. Put one by the tank (6, then click)."], id)
+				else:
+					pack["charge"] += 1
+					tell("got", ["A Blast Charge. Press 6, put it by the tank, and RUN."], id)
+		"throw":
+			if typeof(arg) == TYPE_ARRAY and arg.size() == 2 and typeof(arg[0]) == TYPE_VECTOR3 and typeof(arg[1]) == TYPE_VECTOR3 and pack["fire"] > 0:
+				if (arg[0] as Vector3).is_finite() and (arg[1] as Vector3).is_finite() and _near(p, arg[0]):
+					pack["fire"] -= 1
+					_throw(arg[0], (arg[1] as Vector3).limit_length(1.0))
+		"bench":
+			if p.inside() and pack["scrap"] > 0:
+				st["scrap"] += pack["scrap"]
+				tell("got", ["%d scrap on the bench" % pack["scrap"]], id)
+				pack["scrap"] = 0
+		"make":
+			if p.inside() and typeof(arg) == TYPE_STRING:
+				_make(id, v, arg)
+		"place":
+			if typeof(arg) == TYPE_ARRAY and arg.size() == 3 and typeof(arg[0]) == TYPE_STRING and typeof(arg[1]) == TYPE_VECTOR3 and typeof(arg[2]) == TYPE_FLOAT:
+				if GD.TRAPS.has(arg[0]) and arg[0] != "fire" and pack[arg[0]] > 0 and _near(p, arg[1]) and (arg[1] as Vector3).is_finite():
+					pack[arg[0]] -= 1
+					add_trap(arg[0], arg[1], arg[2])
+					sound("fix", arg[1], 0.0, 0.8)
+		"trap":
+			if typeof(arg) == TYPE_INT and traps.has(arg) and _near(p, traps[arg]["pos"]):
+				var tr: Dictionary = traps[arg]
+				if tr["kind"] == "lure":
+					tr["on"] = 0.0 if tr["on"] > 0.0 else GD.LURE_TIME
+				elif tr["kind"] == "turret":
+					tr["ammo"] = GD.TURRET_AMMO
+					tell("got", ["Scare Gun reloaded"], id)
+					sound("reload", tr["pos"])
+				_lists_dirty = true
+		"untrap":
+			if typeof(arg) == TYPE_INT and traps.has(arg) and _near(p, traps[arg]["pos"]):
+				var tr: Dictionary = traps[arg]
+				if tr["kind"] == "charge":
+					tell("no", ["It's lit. RUN!"], id)
+				elif pack[tr["kind"]] >= GD.PACK[tr["kind"]]:
+					tell("no", ["Your pack's full of those"], id)
+				else:
+					pack[tr["kind"]] += 1
+					tr["node"].queue_free()
+					traps.erase(arg)
+					_lists_dirty = true
+					tell("got", ["%s picked up" % GD.TRAPS[tr["kind"]]["name"]], id)
+
+
+func _consume(id: int, v: Dictionary, what: String, from: Dictionary, key: String) -> bool:
+	if from[key] <= 0:
+		tell("no", ["No %s left. Search the buildings!" % what], id)
+		return false
+	if v[what] >= 96.0:
+		tell("no", ["You're not %s" % ("hungry" if what == "food" else "thirsty")], id)
+		return false
+	from[key] -= 1
+	v[what] = minf(100.0, v[what] + (GD.FOOD_GIVES if what == "food" else GD.WATER_GIVES))
+	tell("sound2", ["eat" if what == "food" else "drink", 0.0], id)
+	return true
+
+
+func _raise(id: int) -> void:
+	var v: Dictionary = vit[id]
+	v["dead"] = false
+	v["torn"] = 0
+	st["revives"] += 1
+	v["hp"] = GD.REVIVE_HP
+	v["food"] = maxf(v["food"], 25.0)
+	v["water"] = maxf(v["water"], 25.0)
+	sound("heal", people_nodes[id].global_position + Vector3.UP)
+	tell("msg", ["%s is back on their feet" % Net.player_name(id), "good"])
+
+
+## What's in a cupboard: rolled when it's opened.
+func _search(id: int, v: Dictionary, i: int) -> void:
+	if empty.has(i):
+		tell("no", ["Empty"], id)
+		return
+	var c: Dictionary = world.containers[i]
+	var got := {}
+	if not (c["fixed"] as Dictionary).is_empty():
+		got = (c["fixed"] as Dictionary).duplicate()
+	else:
+		for e: Array in GD.LOOT[c["kind"]]:
+			if randf() < float(e[1]):
+				got[e[0]] = int(got.get(e[0], 0)) + randi_range(e[2], e[3])
+	sound("rummage", c["pos"])
+	empty[i] = true
+	_lists_dirty = true
+	if got.is_empty():
+		tell("no", ["Nothing in here"], id)
+		return
+	_give(id, v, got)
+	if int(got.values().reduce(func(a: int, b: int) -> int: return a + b, 0)) > 0:
+		drop_bag(people_nodes[id].global_position + Vector3(0.4, 0, 0.4), got)        # what didn't fit
+
+
+## Put things in somebody's pack; what doesn't fit stays in `has`.
+func _give(id: int, v: Dictionary, has: Dictionary) -> void:
+	var got := {}
+	for k: String in has.keys():
+		var n: int = has[k]
+		if k == "mask" and not v["has"] and n > 0:
+			v["has"] = true
+			v["on"] = true
+			has[k] -= 1
+			n -= 1
+			got["mask"] = 1
+		var room: int = (GD.PACK[k] if GD.PACK.has(k) else 3) - v["pack"][k]
+		var take := clampi(n, 0, maxi(room, 0))
+		if take > 0:
+			v["pack"][k] += take
+			has[k] -= take
+			got[k] = int(got.get(k, 0)) + take
+	if got.is_empty():
+		tell("no", ["Your pack's full. Take it to the bunker."], id)
+	else:
+		tell("got", ["+ " + list_items(got)], id)
+
+
+func _make(id: int, v: Dictionary, what: String) -> void:
+	var cost := 0
+	if GD.TRAPS.has(what):
+		cost = GD.TRAPS[what]["cost"]
+		if int(GD.TRAPS[what].get("needs", 0)) > intel_step():
+			tell("no", ["You need more intel first"], id)
+			return
+		if v["pack"][what] >= GD.PACK[what]:
+			tell("no", ["You can carry %d of those" % GD.PACK[what]], id)
+			return
+	elif what == "mask":
+		cost = GD.MASK_COST
+	elif what == "flare" or what == "filter":
+		cost = 1 if what == "flare" else 2
+		if v["pack"][what] >= GD.PACK[what]:
+			tell("no", ["You can't carry any more"], id)
+			return
+	elif what == "flamer" and not st["flamer"]:
+		cost = GD.FLAMER_COST
+		if intel_step() < 1:
+			tell("no", ["You need more intel first"], id)
+			return
+	elif what == "vision" and st["vision"] < GD.VISION.size() - 1:
+		cost = GD.VISION[st["vision"] + 1]["cost"]
+	else:
+		return
+	if st["scrap"] < cost:
+		tell("no", ["You need %d scrap" % cost], id)
+		return
+	st["scrap"] -= cost
+	sound("fix", Vector3(4.4, 1.1, -1.5))
+	if what == "vision":
+		st["vision"] += 1
+		tell("msg", [GD.VISION[st["vision"]]["name"] + " fitted", "good"])
+	elif what == "flamer":
+		st["flamer"] = true
+		tell("msg", ["The Flamethrower's on the gun wall", "good"])
+	elif what == "flare" or what == "filter":
+		v["pack"][what] = mini(GD.PACK[what], v["pack"][what] + (2 if what == "flare" else 1))
+		tell("got", ["+2 flares. Press N to throw one." if what == "flare" else "+1 filter"], id)
+	elif what == "mask":
+		st["masks"] += 1
+		tell("got", ["A gas mask, on the hook by the door"], id)
+	else:
+		v["pack"][what] += 1
+		tell("got", ["%s made. Press %d to hold it, click to use it." % [GD.TRAPS[what]["name"], (3 + GD.TRAP_ORDER.find(what)) % 10]], id)
+
+
+## The gun as it is now, with what's been fitted.
+func gun_stats(g: String) -> Dictionary:
+	var fitted: Array = st["mods"].get(g, [])
+	var key := "%s%d" % [g, fitted.size()]
+	if not _gun_cache.has(key):
+		_gun_cache[key] = GD.gun_with(g, fitted)
+	return _gun_cache[key]
+
+
+func _fit(id: int, g: String, m: String) -> void:
+	if not GD.GUNS.has(g) or not GD.MODS.has(m) or not g in GD.MODS[m]["fits"]:
+		return
+	var fitted: Array = st["mods"].get(g, [])
+	if m in fitted:
+		return
+	if st["scrap"] < int(GD.MODS[m]["cost"]):
+		tell("no", ["You need %d scrap" % GD.MODS[m]["cost"]], id)
+		return
+	st["scrap"] -= int(GD.MODS[m]["cost"])
+	st["mods"][g] = fitted + [m]
+	sound("fix", Vector3(4.4, 1.1, -1.5))
+	tell("msg", ["%s fitted to the %s" % [GD.MODS[m]["name"], GD.GUNS[g]["name"]], "good"])
+
+
+func _trade(id: int, v: Dictionary, buying: bool, i: int) -> void:
+	var list: Array = GD.BUY if buying else GD.SELL
+	if i < 0 or i >= list.size():
+		return
+	var what: String = list[i][0]
+	var n: int = list[i][1]
+	var price: int = list[i][2]
+	var pack: Dictionary = v["pack"]
+	if buying:
+		if pack["mil"] < price:
+			tell("no", ["You need %d army rounds" % price], id)
+		elif pack[what] + n > GD.PACK[what]:
+			tell("no", ["Your pack's full of those"], id)
+		else:
+			pack["mil"] -= price
+			pack[what] += n
+			tell("got", ["+ " + list_items({what: n})], id)
+	elif pack[what] < n:
+		tell("no", ["You haven't got that"], id)
+	else:
+		pack[what] -= n
+		pack["mil"] = mini(GD.PACK["mil"], pack["mil"] + price)
+		tell("got", ["+%d army rounds" % price], id)
+
+
+func add_trap(kind: String, pos: Vector3, yaw: float, hp := -1.0, ammo := GD.TURRET_AMMO) -> void:
+	var id := _next_uid
+	_next_uid += 1
+	traps[id] = {"id": id, "kind": kind, "pos": pos, "yaw": yaw, "hp": hp if hp > 0.0 else GD.TRAPS[kind]["hp"], "on": GD.LURE_TIME if kind == "lure" else (GD.CHARGE_FUSE if kind == "charge" else 0.0),
+		"ammo": ammo, "node": null}
+	_lists_dirty = true
+	_show_lists()
+
+
+## Somebody fired. arg = [gun, from, direction, [[uid, head], ...], army round?] (one entry per bullet or pellet that hit)
+func _shot(id: int, p: Player, arg: Variant) -> void:
+	if typeof(arg) != TYPE_ARRAY or arg.size() != 5 or typeof(arg[0]) != TYPE_STRING or not GD.GUNS.has(arg[0]) or typeof(arg[1]) != TYPE_VECTOR3 \
+			or typeof(arg[2]) != TYPE_VECTOR3 or typeof(arg[3]) != TYPE_ARRAY:
+		return
+	var g: Dictionary = gun_stats(arg[0])
+	if arg[0] == "flamer" and not st["flamer"]:
+		return
+	var from: Vector3 = arg[1]
+	var dir: Vector3 = arg[2]
+	if not from.is_finite() or not dir.is_finite() or from.distance_to(p.global_position) > 5.0 or (arg[3] as Array).size() > int(g["pellets"]):
+		return
+	# nobody fires faster than the gun does
+	var now := _time
+	var ok: float = _fire_budget.get(id, 0.0)
+	if now < ok - 0.35:
+		return
+	_fire_budget[id] = maxf(ok, now) + 60.0 / float(g["rpm"])
+	dir = dir.normalized()
+	hush = g.get("quiet", false)
+	var strong := 1.0
+	if arg[4] == true and vit[id]["pack"]["mil"] > 0 and not arg[0] in ["crossbow", "flamer"]:
+		vit[id]["pack"]["mil"] -= 1
+		strong = GD.MIL_DMG
+	for h: Variant in arg[3]:
+		if typeof(h) != TYPE_ARRAY or h.size() != 2 or not foes.has(h[0]):
+			continue
+		var f: Foe = foes[h[0]]
+		var dist := from.distance_to(f.global_position)
+		if dist > float(g["range"]) + 4.0:
+			continue
+		var dmg: float = g["dmg"] * clampf(1.25 - dist / float(g["range"]) * 0.75, 0.4, 1.0) * (1.8 if h[1] == true else 1.0) * strong
+		if f is Mother and h[1] == true:
+			(f as Mother).hit_heart(dmg / 1.8)
+		elif arg[0] == "flamer":
+			f.take_hit(dmg * (5.0 if f is Egg else 1.0), dmg * 1.3, from, id)
+		else:
+			f.take_hit(dmg, dmg * 0.1, from, id)
+	# a bullet going past a calm monster makes it angry too
+	for uid: int in foes:
+		var m: Foe = foes[uid]
+		if m is Monster and m.mode in [Monster.CALM, Monster.WARN]:
+			var c := m.eye_pos() - from
+			var along := clampf(c.dot(dir), 0.0, minf(float(g["range"]), 70.0))
+			if (c - dir * along).length() < GD.SHOT_NOTICE and along > 1.0:
+				m.provoke(from)
+			elif not hush and m.mode == Monster.CALM and not m.leaving and m.global_position.distance_to(from) < GD.LOUD:
+				m.goal = wander_point(from, 5.0)          # it heard that: it comes to look (still calm)
+				m.rest = 0.0
+	hush = false
+	for peer: int in _ready_peers:
+		if peer != id:
+			_ev.rpc_id(peer, "shot", [id, from + dir * 30.0, arg[0]])
+	if id != multiplayer.get_unique_id():
+		_ev("shot", [id, from + dir * 30.0, arg[0]])
+
+
+# ================================================================= telling everybody
+## An event for everybody (or just one person): shown the same way on the host and on every friend's screen.
+func tell(what: String, args: Array = [], who := 0) -> void:
+	if who == 0 or who == multiplayer.get_unique_id():
+		_ev(what, args)
+	for id: int in _ready_peers:
+		if who == 0 or who == id:
+			_ev.rpc_id(id, what, args)
+
+
+func sound(n: String, at: Vector3, db := 0.0, pitch := 1.0) -> void:
+	tell("snd", [n, at, db, pitch])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _ev(what: String, a: Array) -> void:
+	match what:
+		"snd": Sfx.play3d(a[0], a[1], a[2], a[3])
+		"sound2": Sfx.play2d(a[0], a[1])
+		"msg": hud.message(a[0], a[1])
+		"got":
+			hud.note(a[0], true)
+			Sfx.play2d("pickup")
+		"no":
+			hud.note(a[0], false)
+			Sfx.play2d("dry")
+		"hurt":
+			me.on_hurt(a[0], a[1])
+		"shot":
+			if people_nodes.has(a[0]):
+				(people_nodes[a[0]] as Player).show_shot(a[1], a[2])
+		"fshot":
+			if foes.has(a[0]):
+				var f: Foe = foes[a[0]]
+				var mz := f.global_position + Vector3(0, 1.4, 0) + Vector3(-sin(f.yaw), 0, -cos(f.yaw)) * 0.7
+				fx.shot(mz, a[1], Color(1.0, 0.7, 0.35))
+				Sfx.play3d("rifle", mz)
+				if me and me.cam.global_position.distance_to(Geometry3D.get_closest_point_to_segment(me.cam.global_position, mz, a[1])) < 2.2:
+					Sfx.play3d("crack", me.cam.global_position + Vector3(randf_range(-1, 1), 0.2, randf_range(-1, 1)))
+		"tshot":
+			if traps.has(a[0]) and traps[a[0]]["node"]:
+				var tr: Dictionary = traps[a[0]]
+				tr["aim"] = a[1]
+				tr["aim_t"] = 1.0
+				var mz := (tr["node"].get_node("Head/Muzzle") as Node3D).global_position
+				fx.shot(mz, a[1], Color(1.0, 0.85, 0.4))
+				Sfx.play3d("smg", mz, -4.0, 0.8)
+		"zap":
+			fx.zap(a[0])
+			Sfx.play3d("zap", a[0])
+		"blood": gore.blood(a[0], a[1], a[2], Gore.BLACK if a[3] else Gore.RED)
+		"danger": fx.danger(a[0], a[1], a[2], a[3])
+		"bottle": fx.bottle(a[0], a[1], a[2], a[3])
+		"lit": fx.flare(a[0], GD.FLARE_TIME)
+		"ping": hud.ping(a[0], a[1])
+		"say": hud.say(a[0], a[1])
+		"story": hud.story(a[0])
+		"burn":
+			fx.burn(a[0], GD.FIRE_TIME)
+			Sfx.play3d("smash", a[0])
+			if not host:
+				fires[a[1]] = {"pos": a[0], "t": GD.FIRE_TIME}
+		"boom":
+			fx.boom(a[0])
+			Sfx.play3d("explosion", a[0], 2.0)
+			me.shake(clampf(2.4 - me.global_position.distance_to(a[0]) / 14.0, 0.0, 2.0))
+		"intel": hud.open_intel()
+		"log":
+			hud.story(Story.LAST_LOG)
+			Sfx.play2d("whisper")
+		"win":
+			st["won"] = true
+			var f := Finale.new()
+			f.name = "Finale"
+			f.start(self, a[0])
+			add_child(f)
+		"morning":
+			hud.message("MORNING. You survived night %d" % a[0], "good")
+			Sfx.play2d("victory", -6.0)
+			Profile.nights(a[0])
+		"wake":
+			me.global_position = Vector3(0, Bunker.F2 + 0.1, 3.0)
+		"over":
+			st["over"] = true
+			Profile.nights(a[0])
+			Sfx.play2d("defeat")
+			hud.telling = []
+			hud.game_over(a[0])
+
+
+# ================================================================= the network
+func _net_send(delta: float) -> void:
+	if not Net.is_online():
+		if _lists_dirty:
+			_lists_dirty = false
+			_show_lists()
+		return
+	_move_t -= delta
+	_send_t -= delta
+	if not host:
+		if _move_t <= 0.0 and me:
+			_move_t = 0.05
+			_c_move.rpc_id(1, me.to_net())
+		return
+	if _move_t <= 0.0:
+		_move_t = 0.066
+		var a := PackedFloat32Array()
+		for id: int in people_nodes:
+			a.append(float(id))
+			a.append_array((people_nodes[id] as Player).to_net())
+		var f := PackedFloat32Array()
+		for uid: int in foes:
+			(foes[uid] as Foe).to_net(f)
+		for id: int in _ready_peers:
+			_s_moves.rpc_id(id, a, f)
+	if _send_t <= 0.0:
+		_send_t = 0.16
+		for id: int in _ready_peers:
+			_s_state.rpc_id(id, st, vit)
+	if _lists_dirty:
+		_lists_dirty = false
+		_show_lists()
+		for id: int in _ready_peers:
+			_s_lists.rpc_id(id, _lists())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _c_ready() -> void:
+	if not host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	_ready_peers[id] = true
+	_s_lists.rpc_id(id, _lists())
+	_s_state.rpc_id(id, st, vit)
+	tell("msg", ["DAY %d" % st["day"] if not is_night() else "NIGHT %d" % st["day"], "big"], id)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _c_move(a: PackedFloat32Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if host and people_nodes.has(id) and a.size() == Player.NET_SIZE:
+		for v in a:
+			if not is_finite(v):
+				return
+		(people_nodes[id] as Player).apply_net(a, 0)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _s_moves(a: PackedFloat32Array, f: PackedFloat32Array) -> void:
+	var n := Player.NET_SIZE + 1
+	for i in range(0, a.size() - n + 1, n):
+		var id := int(a[i])
+		if people_nodes.has(id) and id != multiplayer.get_unique_id():
+			(people_nodes[id] as Player).apply_net(a, i + 1)
+	var seen := {}
+	for i in range(0, f.size() - 8, 9):
+		var uid := int(f[i])
+		seen[uid] = true
+		var p := Vector3(f[i + 2], f[i + 3], f[i + 4])
+		if not foes.has(uid):
+			_make_foe(uid, Foe.KINDS[clampi(int(f[i + 1]), 0, Foe.KINDS.size() - 1)], p, true)
+		(foes[uid] as Foe).apply_net(p, f[i + 5], int(f[i + 6]), int(f[i + 7]), f[i + 8])
+	for uid: int in foes.keys():
+		if not seen.has(uid):
+			remove_foe(foes[uid])
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
+func _s_state(s: Dictionary, v: Dictionary) -> void:
+	st = s
+	for id: int in v:
+		vit[id] = v[id]
+
+
+func _lists() -> Dictionary:
+	var t: Array = []
+	for id: int in traps:
+		var tr: Dictionary = traps[id]
+		t.append([id, tr["kind"], tr["pos"], tr["yaw"], tr["on"], tr["ammo"]])
+	var b: Array = []
+	for id: int in bags:
+		b.append([id, bags[id]["pos"], bags[id]["has"]])
+	return {"traps": t, "bags": b, "empty": empty.keys()}
+
+
+@rpc("authority", "call_remote", "reliable")
+func _s_lists(d: Dictionary) -> void:
+	var have := {}
+	for e: Array in d["traps"]:
+		have[e[0]] = true
+		if not traps.has(e[0]):
+			traps[e[0]] = {"id": e[0], "kind": e[1], "pos": e[2], "yaw": e[3], "node": null, "hp": 1.0}
+		traps[e[0]]["on"] = e[4]
+		traps[e[0]]["ammo"] = e[5]
+	for id: int in traps.keys():
+		if not have.has(id):
+			if traps[id]["node"]:
+				traps[id]["node"].queue_free()
+			traps.erase(id)
+	have.clear()
+	for e: Array in d["bags"]:
+		have[e[0]] = true
+		if not bags.has(e[0]):
+			bags[e[0]] = {"id": e[0], "pos": e[1], "node": null}
+		bags[e[0]]["has"] = e[2]
+	for id: int in bags.keys():
+		if not have.has(id):
+			if bags[id]["node"]:
+				bags[id]["node"].queue_free()
+			bags.erase(id)
+	empty.clear()
+	for i: int in d["empty"]:
+		empty[i] = true
+	_show_lists()
+
+
+## Make models for traps and bags that haven't got one yet.
+func _show_lists() -> void:
+	for id: int in traps:
+		var tr: Dictionary = traps[id]
+		if tr["node"] == null:
+			var n := Props.make_trap(tr["kind"])
+			n.position = tr["pos"]
+			n.rotation.y = tr["yaw"]
+			add_child(n)
+			tr["node"] = n
+	for id: int in bags:
+		if bags[id]["node"] == null:
+			var n := Props.bag()
+			n.position = bags[id]["pos"]
+			add_child(n)
+			bags[id]["node"] = n
+
+
+# ================================================================= saving (the host, every morning)
+func _save() -> void:
+	var packs := {}
+	for id: int in vit:
+		packs[Net.player_name(id)] = vit[id].duplicate(true)
+	var t: Array = []
+	for id: int in traps:
+		t.append([traps[id]["kind"], traps[id]["pos"], traps[id]["yaw"], traps[id]["hp"], traps[id]["ammo"]])
+	Profile.write_save({"v": 1, "st": st.duplicate(true), "packs": packs, "empty": empty.keys(), "traps": t, "seed": Net.cfg["seed"], "difficulty": Net.cfg["difficulty"]})
+	tell("msg", ["Game saved", ""])
+
+
+func _load_save() -> void:
+	var d := Profile.read_save()
+	if d.get("v", 0) != 1:
+		return
+	for k: String in st:
+		if d["st"].has(k) and typeof(d["st"][k]) == typeof(st[k]):
+			st[k] = d["st"][k]
+	st["over"] = false
+	st["raid"] = 0
+	st["fog"] = 0.0
+	st["door_t"] = 0.0
+	st["won"] = false
+	st["boss"] = -1.0
+	_loaded_packs = d["packs"]
+	for i: int in d["empty"]:
+		empty[i] = true
+	for e: Array in d["traps"]:
+		add_trap(e[0], e[1], e[2], e[3], e[4])
+	for id: int in traps:
+		traps[id]["on"] = 0.0
+
+
+func _merge_vitals(v: Dictionary, from: Dictionary) -> void:
+	for k: String in v:
+		if from.has(k) and typeof(from[k]) == typeof(v[k]) and k != "pack":
+			v[k] = from[k]
+	for k: String in v["pack"]:
+		v["pack"][k] = int(from.get("pack", {}).get(k, 0))
+	v["dead"] = false
+	v["hp"] = maxf(v["hp"], 40.0)
+
+
+# ================================================================= tests
+func _probe(delta: float) -> void:
+	_probe_t -= delta
+	if _probe_t > 0.0:
+		return
+	_probe_t = 4.0
+	var kinds := {}
+	for uid: int in foes:
+		var k := "%s:%d" % [foes[uid].kind, foes[uid].mode]
+		kinds[k] = int(kinds.get(k, 0)) + 1
+	print("GAME peer=%d day=%d hour=%.1f door=%s/%d fog=%.2f food=%d water=%d people=%d foes=%s hp=%d fps=%d" % [multiplayer.get_unique_id(), st["day"], st["hour"],
+		str(st["door_open"]), st["door_hp"], st["fog"], st["food"], st["water"], people_nodes.size(), str(kinds), my()["hp"], Engine.get_frames_per_second()])

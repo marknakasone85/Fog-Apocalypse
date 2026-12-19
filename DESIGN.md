@@ -1,0 +1,74 @@
+# Fog Apocalypse: the design
+
+A co-op survival game for one to four players. The world is covered in **nuclear fallout fog**. You live in a
+bunker with **two windows and one door**. Monsters live in the fog.
+
+Lines marked **(asked)** are the owner's own ideas from 2026-12-19. Lines marked *(filled in)* are choices made
+while building, to change freely.
+
+## The bunker
+- Two windows, one door, and a **second floor where the food and water are stored**. **(asked)**
+- Leave the door open for **more than 10 seconds and the fog gets in**. **(asked)** *(filled in: shut it again and
+  the air cleaner clears the fog in about 20 seconds)*
+- **Unlimited guns, ammo and armour** inside. **(asked)** *(filled in: you carry a normal amount outside, and refill
+  for free at the bunker)*
+- **Night vision and thermal vision**, which can be **upgraded**. **(asked)** *(filled in: level 1 works inside the
+  bunker, level 2 sees further, level 3 is goggles you can wear outside)*
+- *(filled in)* The door can be bashed down at night. Hold E to repair it. Left alone, it lasts most of night 1 but
+  only about half a minute on night 7. The windows are sealed gun slots (no fog gets in) with steel shutters.
+
+## The fog
+- You can't be in it: it hurts you. With a **gas mask** on you can breathe. **(asked)**
+- *(filled in)* One mask hangs by the door for every game; more are in the buildings, always two in the Old House.
+
+## Monsters
+- By day they leave you alone **unless you shoot at them or run at them**; then they kill you. **(asked)**
+- **At night they're hostile** and hunt you. **(asked)**
+- *(filled in)* Their eyes tell you: white = calm, orange = getting angry, red = run.
+- *(filled in)* Three kinds: the Stalker (tall and thin), the Crawler (low and fast), the Brute (from night 3, breaks doors).
+
+## People
+- **Raiders** with guns come to **steal your loot**. You have to shoot them. **(asked)** *(filled in: they go for the
+  food and water upstairs; shoot one carrying loot and he drops it)*
+
+## Staying alive
+- You need **food and water**, found in **abandoned buildings** along with other **supplies**. **(asked)**
+- If someone dies you can **revive them with a medikit**. **(asked)** *(filled in: on your own you can use your own
+  medikit once you're down; in co-op, anyone still down at sunrise gets back up in the bunker)*
+
+## Traps (made at the workbench from scrap, work inside and outside)
+- **Noise Maker**: makes a racket and **attracts the monsters to it**. **(asked)**
+- **Scare Gun**: **shoots at them and scares them off**. **(asked)**
+- *(filled in)* **Shock Plate**: zaps whatever steps on it.
+
+## Playing together
+- **Multiplayer**, a couple of players. **(asked)** *(filled in: up to 4 over the same Wi-Fi, or on your own)*
+
+## What really happened (asked, 2026-12-19: "nuclear fallout and chemicals, maybe something biological")
+Three things went wrong at **Station 9** on the same night: the reactor cracked, the drums of **Compound K** (a growth
+chemical) burst, and between them was a **living sample from under the ice**. Radiation woke it, the chemical fed it.
+The fog is its breath. **The monsters are the people who breathed it**: first the lab, then the town. Dr. Vera Holm stood
+nearest; she's the Mother. The words are in `scripts/data/story.gd`.
+
+## The ending (asked)
+1. **Intel comes from the attacks**: on dead raiders, sometimes on monsters killed at night, +1 for each night survived.
+   Pinned on the board it shows one paper at a time and unlocks: 3 = Fire Bombs, 6 = the cave and Blast Charges, 9 = the
+   Mother's heart (hits count triple). Easy needs two thirds of that, Hard a third more.
+2. **Prepare, then attack the cave** in the north-west. It's grown shut: a Blast Charge opens it. Nests of eggs, guards.
+3. **The Mother** can't move. Red rings show where she'll hit. When she screams her chest opens: shoot the heart.
+4. **The reveal**: behind her is the lab, and the last recording.
+5. **Destroy the source** with a Blast Charge (there are some in the lab), and the fog lifts.
+
+## Blood (asked: "blood and even intestines coming out if people get ripped apart")
+Claws tear people open or apart, with guts; a medikit still puts them back together. Settings has an off switch.
+
+## The Metro 2033 ideas (asked, with the owner's choices)
+- Ordinary ammo stays free in the bunker; **army rounds** are rare, hit twice as hard and are money.
+- **Filters run out only on Hard.** *(5 minutes each; the hooks always have a spare)*
+- **A trader who visits** and knocks. *(From day 4, one in four is a raider in disguise: no lantern.)*
+- Gun modifications, lights (flares, lamps, a torch you wind up), more weapons, mask details (cracks, dust, blood, a watch),
+  **communications** (radio calls, marked spots, the bunker radio), **motion sensors, infrared optics, land mines**.
+
+## Ideas for later
+- A trader's outpost to walk to. More kinds of raid. Weather: black rain, ash storms.
+- A vehicle, more kinds of monster, phones.
