@@ -12,6 +12,8 @@ const DRY := Color(0.11, 0.022, 0.014)
 const BLACK := Color(0.07, 0.012, 0.015)         # what the monsters bleed
 const MAX_SPLATS := 90
 const MAX_BODIES := 9
+const MAX_BEASTS := 12
+const Model := preload("res://scripts/game/monster_model.gd")
 const FLESH := Color(0.4, 0.03, 0.03)
 const BONE := Color(0.78, 0.72, 0.58)
 
@@ -20,14 +22,16 @@ static var _splat_tex: Array = []
 static var _pool_tex: Texture2D
 static var _wet: Texture2D
 static var _gut_mat: StandardMaterial3D
+static var _hole: StandardMaterial3D
 
 var _splats: Array = []
 var _bodies: Array = []         # [Node3D, key]
+var _beasts: Array = []         # dead monsters
 
 
 ## Bodies stop moving after a while (nothing left to work out).
 func _process(delta: float) -> void:
-	for b: Node3D in _bodies:
+	for b: Node3D in _bodies + _beasts:
 		var age: float = b.get_meta("age", 0.0) + delta
 		b.set_meta("age", age)
 		if age > 7.0 and not b.has_meta("still"):
@@ -205,6 +209,132 @@ func tear(at: Vector3, yaw: float, style: int, who: Dictionary, key := "", with_
 			root.add_child(g)
 			g.start(belly, Vector3(0.04 - 0.08 * i, 0.06, 0.02 * i), null, Vector3.ZERO, floor_y, 26 - 6 * i)
 	return root
+
+
+## A dead monster. style 1: it drops where it stood, shot full of holes. style 2: torn apart: head and limbs come
+## off and its insides come out. It stays there (the oldest go when there are more than MAX_BEASTS).
+func beast(kind: String, at: Vector3, yaw: float, style: int) -> void:
+	if not Settings.gore:
+		return
+	var size: float = {"stalker": 1.0, "crawler": 0.6, "brute": 1.7}.get(kind, 1.0)
+	var root := Node3D.new()
+	add_child(root)
+	var floor_y := _floor(at)
+	root.global_position = Vector3(at.x, floor_y, at.z)
+	root.rotation.y = yaw
+	_beasts.append(root)
+	if _beasts.size() > MAX_BEASTS:
+		(_beasts.pop_front() as Node3D).queue_free()
+	var m := Model.build(kind)
+	root.add_child(m)
+	Model.animate(m, {"speed": 0.0, "mood": "calm", "attack": 0.0, "stun": false, "melt": 1.0}, 0.0)       # (eyes out)
+	var p: Dictionary = m.get_meta("parts")
+	pool(root.global_position, (2.5 if style == 2 else 1.7) * size, BLACK, 7.0, root)
+	blood(at + Vector3(0, 0.9 * size, 0), Vector3.UP, (3.0 if style == 2 else 1.6) * size, BLACK)
+	Sfx.play3d("rip" if style == 2 else "squelch", at + Vector3.UP, 2.0 if style == 2 else 0.0)
+	# limp
+	for lr: String in ["L", "R"]:
+		var s := -1.0 if lr == "L" else 1.0
+		if p.has("arm" + lr):
+			# (flat: it's going to lie on its back or its face, so nothing sticks up in the air)
+			(p["arm" + lr] as Node3D).rotation = Vector3(randf_range(-0.1, 0.12), 0, s * randf_range(0.3, 1.4))
+			(p["fore" + lr] as Node3D).rotation = Vector3(randf_range(-0.1, 0.2), 0, s * randf_range(-0.6, 0.3))
+			(p["leg" + lr] as Node3D).rotation = Vector3(randf_range(-0.06, 0.06), 0, s * randf_range(0.05, 0.45))
+			(p["shin" + lr] as Node3D).rotation = Vector3(0, 0, s * randf_range(-0.5, 0.2))
+	if p.has("spine"):
+		(p["spine"] as Node3D).rotation = Vector3(0, randf_range(-0.2, 0.2), randf_range(-0.25, 0.25))
+	for i in 4:
+		if p.has("leg%d" % i):
+			(p["leg%d" % i] as Node3D).rotation = Vector3(randf_range(-0.9, 0.9), 0, randf_range(-0.5, 0.5))
+	(p["head"] as Node3D).rotation = Vector3(randf_range(-0.4, 0.4), randf_range(-0.8, 0.8), randf_range(-0.5, 0.5))
+	var chest: Node3D = p.get("spine", p["hips"])
+	# holes in it
+	for i in (5 if style == 2 else 3):
+		var hole := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = randf_range(0.035, 0.07) * size
+		sm.height = sm.radius * 1.3
+		sm.radial_segments = 8
+		sm.rings = 4
+		hole.mesh = sm
+		hole.material_override = _hole_mat()
+		hole.scale = Vector3(1.0, 1.3, 0.3)
+		chest.add_child(hole)
+		hole.position = Vector3(randf_range(-0.14, 0.14), randf_range(0.15, 0.7), -randf_range(0.12, 0.2)) * size if kind != "crawler" \
+			else Vector3(randf_range(-0.15, 0.15), 0.16, randf_range(-0.3, 0.3))
+	if style == 2:
+		var off: Array = ["head", "armL", "armR", "legL"] if kind != "crawler" else ["head", "leg0", "leg3"]
+		if kind == "brute":
+			off = ["head", "armR", "legL"]
+		for key: String in off:
+			if p.has(key):
+				_rip_off(root, p[key], size)
+		for i in 2:
+			var g := Guts.new()
+			root.add_child(g)
+			g.start(chest, Vector3(0.05 * i - 0.02, 0.3 * size if kind != "crawler" else 0.05, -0.12 * size), null, Vector3.ZERO, floor_y, 28 - 8 * i)
+		for i in 4:
+			_chunk(root, at + Vector3(0, 0.9 * size, 0))
+	elif randf() < 0.4 and kind != "crawler":
+		var g := Guts.new()
+		root.add_child(g)
+		g.start(chest, Vector3(0, 0.3 * size, -0.14 * size), null, Vector3.ZERO, floor_y, 20)
+	# and down it goes: onto its back or its face (the crawler rolls over)
+	var tw: Tween = root.create_tween()          # (the body's own: it stops if the body is cleared away)
+	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if kind == "crawler":
+		var side := -1.0 if randf() < 0.5 else 1.0
+		tw.tween_property(m, "rotation:z", side * 1.45, 0.35)
+		tw.parallel().tween_property(m, "position:y", -0.3, 0.35)
+	else:
+		var back := randf() < 0.6
+		tw.tween_property(m, "rotation:x", 1.5 if back else -1.5, 0.5)
+		tw.parallel().tween_property(m, "position:y", (0.2 if back else 0.24) * size, 0.5)
+	tw.tween_callback(Sfx.play3d.bind("thud", root.global_position, -6.0 + 4.0 * size, 1.3 / size))      # (no lambda: nothing to outlive)
+
+
+static func _hole_mat() -> StandardMaterial3D:
+	if _hole == null:
+		_hole = StandardMaterial3D.new()
+		_hole.albedo_color = Color(0.16, 0.015, 0.02)
+		_hole.roughness = 0.25
+	return _hole
+
+
+## Tear a joint (and everything hanging from it) off a monster and throw it.
+func _rip_off(root: Node3D, j: Node3D, size: float) -> void:
+	var was := j.global_transform
+	var stump_at := j.position
+	var parent := j.get_parent() as Node3D
+	var rb := RigidBody3D.new()
+	rb.collision_layer = 0
+	rb.collision_mask = 1
+	rb.mass = 6.0 * size
+	rb.linear_damp = 0.4
+	rb.angular_damp = 1.5
+	var cs := CollisionShape3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = 0.13 * size
+	cs.shape = sh
+	rb.add_child(cs)
+	root.add_child(rb)
+	rb.global_transform = was.orthonormalized()
+	parent.remove_child(j)
+	rb.add_child(j)
+	j.transform = Transform3D.IDENTITY
+	rb.linear_velocity = Vector3(randf_range(-1, 1), randf_range(0.5, 1.0), randf_range(-1, 1)) * 4.5
+	rb.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 6.0
+	for e: Array in [[parent, stump_at], [rb, Vector3.ZERO]]:           # wet ends, on the body and on the piece
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.075 * size
+		sm.height = 0.11 * size
+		sm.radial_segments = 8
+		sm.rings = 4
+		mi.mesh = sm
+		mi.material_override = gut_material()
+		(e[0] as Node3D).add_child(mi)
+		mi.position = e[1]
 
 
 ## Clear one body up (they were revived, or it's old).

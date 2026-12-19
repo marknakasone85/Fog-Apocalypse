@@ -35,6 +35,34 @@ func run() -> void:
 	t.take_hit(999.0, 0.0, Vector3.ZERO, 1)
 	check("kill one and nobody comes for days", st["no_trader"] > st["day"] + 3 and game.bags.size() == 1)
 	clear_foes()
+	for b: int in game.bags.keys():
+		game.bags.erase(b)
+	# the fake: no lantern from the first moment (it used to get one), and E at the window springs the trap
+	st["no_trader"] = 0
+	fresh()
+	put(Vector3(-3.0, 0.05, 3.3))
+	await get_tree().process_frame
+	t = game.send_trader(true)
+	await wait(0.2)
+	check("a fake trader never shows a lantern", not t.has_node("Lantern"))
+	t.global_position = Trader.SPOT
+	t.mode = Trader.WAIT
+	t._knock = 99.0
+	await wait(0.3)
+	look_at(t.global_position + Vector3(0, 1.45, 0))
+	await wait(0.2)
+	Input.action_press("use")
+	await wait(0.1)
+	Input.action_release("use")
+	await wait(0.3)
+	check("press E at a fake and it's a trap", st["raid"] > 0 and v["hp"] < 100.0 and game.hud.panel_kind != "trade", v["hp"])
+	clear_foes()
+	st["raid"] = 0
+	fresh()
+	t = game.send_trader(true)
+	t.take_hit(999.0, 0.0, Vector3.ZERO, 1)
+	check("shoot a fake first: no punishment, and intel in his bag", st["no_trader"] == 0 and game.bags.values().any(func(b: Dictionary) -> bool: return int(b["has"].get("intel", 0)) == 1))
+	clear_foes()
 	# not a trader
 	put(Vector3(0, 0.05, 1.4))
 	t = game.spawn_foe("trader", Trader.SPOT)

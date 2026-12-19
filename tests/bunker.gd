@@ -101,7 +101,7 @@ func run() -> void:
 		game.hurt_door(5.0, false)
 	await wait(0.6)
 	check("a battered door breaks", st["broken"] and game.way_in())
-	for i in 20:
+	for i in 80:
 		game.do("fix")
 	await wait(0.5)
 	check("and can be fixed", not st["broken"] and not game.way_in())

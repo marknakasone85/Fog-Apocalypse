@@ -43,6 +43,7 @@ func run() -> void:
 			got[k] += v["pack"][k]
 			v["pack"][k] = 0
 	check("food, water and supplies in the buildings", got["food"] > 15 and got["water"] > 10 and got["scrap"] > 30 and got["medikit"] >= 3, got)
+	check("a piece of intel in each of the 14 far places", st["papers"].size() == 14 and game.world.containers.filter(func(c: Dictionary) -> bool: return c["far"]).size() > 40, st["papers"].size())
 	check("a searched cupboard stays empty", game.empty.size() == game.world.containers.size())
 	# death, and the medikit
 	put(Vector3(0, 0.05, 0))
@@ -69,7 +70,7 @@ func run() -> void:
 	v["pack"]["scrap"] = 0
 	game.traps.clear()
 	game._load_save()
-	game._merge_vitals(v, game._loaded_packs[Net.player_name(1)])
+	game._merge_vitals(v, game._loaded_packs[game._pids[1]])
 	check("saving and loading", st["food"] == 17 and st["day"] == 4 and v["pack"]["scrap"] == 9 and game.traps.size() == 1, s.keys())
 	fresh()
 	game.hurt_person(game.me, 999.0, Vector3.ZERO, "a test")

@@ -31,7 +31,33 @@ func run() -> void:
 	await wait(0.3)
 	check("guts come out", game.gore._bodies.size() == 1 and game.gore._bodies[0].get_children().any(func(n: Node) -> bool: return n is MeshInstance3D and n.mesh != null))
 	clear_foes()
+	# monsters: shot dead they drop, a big hit tears them apart, and only plasma melts them
+	var beasts: Array = game.gore._beasts
+	beasts.clear()
+	var s1: Node3D = game.spawn_foe("stalker", Vector3(10, 0, 30))
+	s1.take_hit(175.0, 0.0, Vector3(10, 0, 20), 1)
+	await wait(0.4)
+	check("shot dead: the body drops and stays there", beasts.size() == 1 and s1.flags & 16 != 0 and not s1.model.visible, s1.flags)
+	var s2: Node3D = game.spawn_foe("stalker", Vector3(14, 0, 30))
+	s2.take_hit(400.0, 0.0, Vector3(14, 0, 20), 1)
+	await wait(0.4)
+	var pieces: int = (beasts[-1] as Node3D).get_children().filter(func(n: Node) -> bool: return n is RigidBody3D).size() if beasts.size() == 2 else 0
+	check("a big hit tears it apart: head, arms and a leg come off", beasts.size() == 2 and s2.flags & 32 != 0 and pieces >= 4, pieces)
+	var s3: Node3D = game.spawn_foe("crawler", Vector3(18, 0, 30))
+	s3.take_hit(400.0, 0.0, Vector3(18, 0, 20), 1, 3)
+	await wait(0.4)
+	check("plasma: it melts away and leaves nothing", beasts.size() == 2 and s3.flags & 48 == 0 and s3.model.visible)
+	await wait(1.6)
+	check("the bodies are still there when the monsters are gone", game.foes.is_empty() and beasts.size() == 2 and is_instance_valid(beasts[0]))
+	for k in 14:
+		game.gore.beast("crawler", Vector3(20 + k, 0, 34), 0.0, 1)
+	check("old bodies are cleared away (12 at most)", beasts.size() == 12, beasts.size())
 	Settings.gore = false
+	var s4: Node3D = game.spawn_foe("stalker", Vector3(10, 0, 26))
+	s4.take_hit(400.0, 0.0, Vector3(10, 0, 20), 1)
+	await wait(0.4)
+	check("gore off: monsters melt away like before", beasts.size() == 12 and s4.model.visible)
+	clear_foes()
 	var had: int = game.gore._bodies.size()
 	put(Vector3(6, 0.05, 14))
 	fresh()

@@ -298,6 +298,30 @@ static func crossbow(b) -> Vector3:
 	return Vector3(0, 0.074, -0.46)
 
 
+## Station 9's cutting tool with the safety off: a fat coil round a glass tube, and a cell underneath.
+static func plasma(b) -> Vector3:
+	b.dirt = 0.05
+	b.raw(Color(0.2, 0.22, 0.24), 0.35, 0.8)
+	b.bbox(Vector3(0, 0.04, 0.05), Vector3(0.06, 0.1, 0.34), 0.015)               # the body
+	b.cyl(Vector3(0, 0.05, -0.12), Vector3(0, 0.05, -0.6), 0.02, 10)               # the tube's frame
+	b.raw(Color(0.42, 0.24, 0.1), 0.35, 0.8)
+	for i in 6:                                                                   # copper coils
+		b.cyl(Vector3(0, 0.05, -0.2 - i * 0.06), Vector3(0, 0.05, -0.225 - i * 0.06), 0.042, 12)
+	b.raw(Color(0.3, 1.0, 0.9), 0.2, 0.0, 2.2)
+	b.cyl(Vector3(0, 0.05, -0.14), Vector3(0, 0.05, -0.62), 0.012, 8)              # what's glowing inside
+	b.sphere(Vector3(0, 0.05, -0.64), 0.022, 8, 5)
+	b.cyl(Vector3(0.033, 0.0, 0.0), Vector3(0.033, 0.0, 0.12), 0.014, 8)           # the charge light
+	b.raw(Color(0.12, 0.13, 0.14), 0.5, 0.6)
+	b.bbox(Vector3(0, -0.07, -0.02), Vector3(0.05, 0.11, 0.09), 0.012)            # the cell
+	b.cyl(Vector3(0, 0.05, -0.6), Vector3(0, 0.05, -0.67), 0.034, 12, false, 0.02)
+	b.raw(Color(0.06, 0.06, 0.06), 0.7)
+	b.push_at(Vector3(0, -0.06, 0.17), Basis(Vector3.RIGHT, -0.25))
+	b.bbox(Vector3.ZERO, Vector3(0.034, 0.1, 0.045), 0.01)                        # the grip
+	b.pop()
+	b.bbox(Vector3(0, 0.03, 0.3), Vector3(0.04, 0.09, 0.16), 0.012)                # the stock
+	return Vector3(0, 0.05, -0.69)
+
+
 static func flamer(b) -> Vector3:
 	b.dirt = 0.1
 	b.raw(Color(0.3, 0.12, 0.07), 0.5, 0.4)

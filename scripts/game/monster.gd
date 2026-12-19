@@ -9,6 +9,8 @@ var d: Dictionary
 var fear := 0.0
 var angry_t := 0.0              # by day: how much longer it stays angry
 var warn_t := 0.0
+var voice_t := 6.0               # until it makes a noise again
+var heard := 0.0                 # a loud shot close by: it doesn't calm down for a moment
 var rest := 0.0
 var home := Vector3.ZERO
 var goal := Vector3.ZERO
@@ -18,6 +20,8 @@ var swing := 0.0
 var flee_t := 0.0
 var stun_t := 0.0
 var melt := 0.0
+var end := 0                    # how it died: 0 melted away (plasma), 16 dropped where it stood, 32 torn to pieces
+var _body_made := false
 var leaving := false            # morning: off into the fog for good
 var cave := false               # lives in the cave: hunts whoever comes in, day or night
 var _seen_mode := -1
@@ -60,7 +64,10 @@ func think(delta: float) -> void:
 			_land_hit()
 		if swing >= 1.0:
 			swing = 0.0
-	flags = (1 if swing > 0.0 else 0) | (8 if mode == STUN else 0)
+	flags = (1 if swing > 0.0 else 0) | (8 if mode == STUN else 0) | end
+	voice_t -= delta
+	if voice_t <= 0.0:
+		_voice()
 	match mode:
 		CALM: _calm(delta)
 		WARN: _warn(delta)
@@ -135,11 +142,29 @@ func _warn(delta: float) -> void:
 	if p:
 		face(p.global_position - global_position, delta)
 	var running := _runner() != null
-	warn_t += delta if running else -delta * 0.6
+	heard -= delta
+	if running:
+		warn_t += delta
+	elif heard <= 0.0:
+		warn_t -= delta * 0.6
 	if warn_t > GD.WARN_TIME or (p and running and global_position.distance_to(p.global_position) < 3.5):
 		provoke(p.global_position if p else global_position)
 	elif warn_t < -1.5:
 		mode = CALM
+
+
+## What it says, when there's somebody near enough to hear it.
+func _voice() -> void:
+	voice_t = randf_range(3.0, 6.0)
+	if not mode in [CALM, HUNT] or not game.nearest_person(global_position, 46.0):
+		return
+	if mode == CALM:
+		# listening for you, or crying
+		voice_t = randf_range(11.0, 26.0)
+		game.sound("wail" if randf() < 0.3 and kind != "brute" else "chitter", eye_pos(), -3.0, _pitch())
+	else:
+		voice_t = randf_range(7.0, 16.0)
+		game.sound("roar" if kind == "brute" else ("shriek" if randf() < 0.6 else "snarl"), eye_pos(), -2.0, _pitch() if kind != "brute" else randf_range(0.9, 1.05))
 
 
 ## Now it's angry: shot at, or run at.
@@ -150,7 +175,8 @@ func provoke(_from: Vector3) -> void:
 	leaving = false
 	if mode != HUNT and mode != FLEE:
 		mode = HUNT
-		game.sound("snarl", eye_pos(), 2.0, _pitch())
+		voice_t = randf_range(5.0, 10.0)
+		game.sound("roar" if kind == "brute" else "shriek", eye_pos(), 2.0, _pitch() if kind != "brute" else 1.0)
 
 
 func _hunt(delta: float) -> void:
@@ -238,10 +264,12 @@ func _land_hit() -> void:
 	if typeof(_hit_what) == TYPE_STRING:
 		if _hit_what == "door":
 			game.hurt_door(d["door"], kind == "brute")
+			if kind != "brute" and randf() < 0.5:
+				game.sound("claw", Bunker.DOOR_POS, 0.0, _pitch())
 		elif _hit_what == "lure":
 			game.hurt_lure_near(global_position, 9.0 if kind != "brute" else 30.0)
 		else:
-			game.sound("bang", eye_pos(), -9.0, 1.3)
+			game.sound("claw" if kind != "brute" and randf() < 0.6 else "bang", eye_pos(), -5.0, 1.3 if kind == "brute" else _pitch())
 		return
 	if not is_instance_valid(_hit_what):
 		return
@@ -305,7 +333,7 @@ func _lured(delta: float) -> void:
 		_swing_at("lure")
 
 
-func take_hit(dmg: float, scare: float, from: Vector3, by: int, _rip := 0) -> void:
+func take_hit(dmg: float, scare: float, from: Vector3, by: int, rip := 0) -> void:
 	if mode == MELT:
 		return
 	hp -= dmg
@@ -317,12 +345,15 @@ func take_hit(dmg: float, scare: float, from: Vector3, by: int, _rip := 0) -> vo
 		mode = MELT
 		melt = 0.0
 		collision_layer = 0
+		# rip 3 = plasma: nothing left. A big gun, a blast or a bumper tears it apart. Anything else drops it.
+		end = 0 if rip == 3 else (32 if rip == 2 or hp < -maxf(30.0, max_hp * 0.2) else 16)
+		flags |= end
 		game.tell("blood", [global_position + Vector3(0, height * 0.5, 0), Vector3.UP, 2.6, true])
 		game.monster_down(self, by)
 		if has_node("Hit"):
 			(get_node("Hit") as Area3D).collision_layer = 0
 		game.sound("melt", global_position + Vector3.UP, 0.0, _pitch())
-		game.sound("yelp", eye_pos(), 0.0, _pitch() * 0.8)
+		game.sound("deathcry", eye_pos(), 0.0, _pitch())
 		return
 	if fear >= float(d["brave"]):
 		run_away(from, 10.0)
@@ -333,6 +364,10 @@ func take_hit(dmg: float, scare: float, from: Vector3, by: int, _rip := 0) -> vo
 		for o: Node3D in game.foes_near(global_position, 11.0):      # and its friends don't like it either
 			if o.has_method("provoke") and o != self and o.mode in [CALM, WARN]:
 				o.provoke(from)
+
+
+func is_down() -> bool:
+	return mode == MELT
 
 
 func _pitch() -> float:
@@ -354,7 +389,13 @@ func show_me(delta: float) -> void:
 		_seen_mode = mode
 	model.rotation.y = yaw
 	if mode == MELT:
-		Model.set_melt(model, melt)
+		if flags & 48 and Settings.gore:
+			if not _body_made:                   # a body, or what's left of one, where it fell (gore.gd keeps it)
+				_body_made = true
+				model.visible = false
+				game.gore.beast(kind, global_position, yaw, 2 if flags & 32 else 1)
+		else:
+			Model.set_melt(model, melt)
 	Model.animate(model, {"speed": speed_now, "mood": MOODS[mode], "attack": swing, "stun": flags & 8 != 0, "melt": melt}, delta)
 	_growl_t -= delta
 	if _growl_t <= 0.0 and mode != MELT:

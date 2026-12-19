@@ -65,7 +65,7 @@ Claws tear people open or apart, with guts; a medikit still puts them back toget
 ## The Metro 2033 ideas (asked, with the owner's choices)
 - Ordinary ammo stays free in the bunker; **army rounds** are rare, hit twice as hard and are money.
 - **Filters run out only on Hard.** *(5 minutes each; the hooks always have a spare)*
-- **A trader who visits** and knocks. *(From day 4, one in four is a raider in disguise: no lantern.)*
+- **A trader who visits** and knocks. *(From day 4, one in four is a raider in disguise: no lantern. Shoot first.)*
 - Gun modifications, lights (flares, lamps, a torch you wind up), more weapons, mask details (cracks, dust, blood, a watch),
   **communications** (radio calls, marked spots, the bunker radio), **motion sensors, infrared optics, land mines**.
 
@@ -80,7 +80,37 @@ over monsters"; no tanks)
 - *(filled in)* The world is about five times bigger: 24 places, a loop of roads, a map (M) that fills in as you explore.
   The day is a bit longer (7 minutes) to make room for it.
 
+## The whole-game review (asked, 2026-12-19: "go over the story, the gameplay, and the code... the Goat War had a lot of
+Wi-Fi issues... flag anything"; then "try to do everything, design and the flaws")
+What was wrong, and what was done *(all filled in; the owner can change any of it)*:
+- **The door couldn't fall** while one person held E (12 health a second). Now 2.6: one person keeps up with four or five
+  monsters, so somebody has to shoot. A car parked across the door kept everything out: nothing on wheels fits in the
+  doorway now (yellow lines), monsters climb over vehicles, and people can't walk through them.
+- **A wrecked vehicle kept you safe for ever.** Wrecks protect nobody and have no clean air. The Mother hurts vehicles
+  five times as much.
+- **One gas mask for four players.** One on the hooks for each player.
+- **The fake trader had a lantern like the real ones.** It never has one now; shooting it is right (and it carries
+  intel); pressing E at one springs the trap.
+- **Far places weren't worth the trip.** Twice the loot there, and a piece of intel in each. Less comes back each morning.
+- **Down with no medikit meant watching until sunrise.** After 45 seconds you can crawl back, without your pack.
+- **Noise didn't matter by day.** The third loud shot close to a calm monster makes it attack.
+- **Raiders emptied the shelves while you were away exploring.** With nobody home they take much longer over the door.
+- The story's gaps: a notice on the bunker wall (why there are guns and no food, why the fog doesn't change you, why a
+  medikit works: the blocker); other survivors hide the stashes that refill; the raiders are Cutter's gang, the radio
+  voice is Maggie at the Radio Mast; the diary no longer gives the Mother away before the lab does.
+
+## Monsters you can hear, and bodies (asked, 2026-12-19: "really authentic and scary monster sounds... crazy screams,
+scratches"; "their body shouldn't just disintegrate like it's a plasma rifle... show the actual being torn apart, and
+then maybe some sort of plasma laser gun")
+- New voices, all made in code: a scream from two throats that cracks, a wail that's nearly a person crying, clicking
+  in the throat, claws down the steel door, the Brute's roar, a death cry. They all scream together when night falls.
+- Shot dead, a monster drops and the body stays (12 at most). A big gun, a blast or a bumper tears it apart: head and
+  limbs come off, guts come out. With blood and guts switched off they melt away as before.
+- **The Plasma Rifle** *(filled in: built at the workbench with the lab's drawings, intel step 2, 30 scrap)*: what it
+  hits melts away to nothing.
+
 ## Ideas for later
+- Still the owner's call: should fixing the door cost scrap? Should the ending come sooner or later (9 intel)?
 - Raiders in their own cars; something big enough to chase the Ark.
 - A trader's outpost to walk to. More kinds of raid. Weather: black rain, ash storms.
 - A vehicle, more kinds of monster, phones.

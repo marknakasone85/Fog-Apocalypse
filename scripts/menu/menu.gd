@@ -193,6 +193,12 @@ func show_together() -> void:
 	ip.placeholder_text = "192.168.1.20"
 	ip.text = str(Profile.data["last_ip"])
 	ip.custom_minimum_size.x = 230
+	var code := LineEdit.new()
+	code.placeholder_text = "1234"
+	code.text = Net.typed_code
+	code.max_length = 4
+	code.custom_minimum_size.x = 110
+	code.text_changed.connect(func(s: String) -> void: Net.typed_code = s.strip_edges())
 	var items: Array = [_name_row(), _gap(6),
 		Ui.button("Open my bunker to friends", func() -> void:
 			var err := Net.host_game()
@@ -200,6 +206,7 @@ func show_together() -> void:
 				show_lobby()
 			else:
 				_status.text = err, 440),
+		_gap(6), Ui.row([Ui.label("To join: the code on the host's screen", 22), code]),
 		Ui.label("Games on this Wi-Fi:", 22), _list,
 		Ui.row([ip, Ui.button("Join this address", func() -> void:
 			Profile.data["last_ip"] = ip.text
@@ -220,7 +227,8 @@ func show_lobby() -> void:
 	_roster = Ui.column([], 6)
 	var items: Array = [Ui.label("IN THE BUNKER", 26), _roster, _gap(6)]
 	if Net.is_host():
-		items.append(Ui.label("Friends on your Wi-Fi: Play together, then pick your game.\nYour address: %s" % ", ".join(Net.local_addresses()), 19, Ui.DIM, 560))
+		items.append(Ui.label("JOIN CODE:  %s" % Net.join_code, 40, Ui.ACID))
+		items.append(Ui.label("Friends on your Wi-Fi pick Play together, type this code, then click your bunker.\nYour address: %s" % ", ".join(Net.local_addresses()), 19, Ui.DIM, 560))
 		items.append(_difficulty_row())
 		var save := Profile.read_save()
 		if not save.is_empty():
@@ -248,7 +256,11 @@ func _refresh() -> void:
 			_list.add_child(Ui.label("Looking...", 20, Ui.DIM))
 		for k: String in Net.found_hosts:
 			var h: Dictionary = Net.found_hosts[k]
-			var b := Ui.button("%s's bunker  (%d/%d%s)" % [h["host"], h["players"], GD.MAX_PLAYERS, ", playing now" if h["in_game"] else ""], func() -> void: Net.join_game(h["ip"]), 440)
+			var b := Ui.button("%s's bunker  (%d/%d%s)" % [h["host"], h["players"], GD.MAX_PLAYERS, ", playing now" if h["in_game"] else ""], func() -> void:
+				if Net.typed_code.length() != 4 and Net._test_code() == "":
+					_status.text = "First type the 4-digit code from the host's screen."
+				else:
+					Net.join_game(h["ip"]), 440)
 			b.disabled = not h["same"] or h["players"] >= GD.MAX_PLAYERS
 			if not h["same"]:
 				b.text += "  different version"
@@ -271,12 +283,12 @@ func show_how() -> void:
 		["The door", "Open for more than 10 seconds and the fog gets in."],
 		["Monsters", "White eyes: leave them alone and walk. Run at them or shoot and they turn red. At night they all hunt you."],
 		["Food and water", "Search the abandoned buildings, then store it upstairs. Q eats and drinks."],
-		["Raiders", "Other people who want your supplies. Shoot them before they reach your shelves."],
+		["Raiders", "Other people who want your supplies. Shoot them before they reach your shelves. A trader carries a lantern; somebody at the window without one is a trap."],
 		["Guns, ammo, armour", "Free and unlimited in the bunker. Fit silencers, scopes and infrared sights at the workbench. The knife (X) is quiet."],
 		["Army rounds", "Rare ammo that hits twice as hard (B). It's also money: a trader with a lantern knocks some days. No lantern? Don't open."],
 		["Traps", "Made from scrap: Noise Makers, Scare Guns, Shock Plates, land mines, motion sensors, lamps and more."],
 		["Night vision and thermal", "Press V inside the bunker. Upgrade them at the workbench."],
-		["If a friend goes down", "Hold E next to them with a medikit."],
+		["If a friend goes down", "Hold E next to them with a medikit. Nobody coming? After 45 seconds you can crawl back, without your pack."],
 		["Vehicles", "Find them, fix them with scrap (hold E), fill them with fuel, and fit ram bars, armour and guns at the workbench. M is the map."],
 		["Intel, and the end", "Attacks leave clues. Pin them on the board to find out what happened, and where it all comes from. Then go there and finish it."]]
 	var items: Array = []

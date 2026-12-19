@@ -43,10 +43,12 @@ The green **Code > Download ZIP** button gives you the source code instead, whic
 
 - Every computer needs the **same version** (the one on the Releases page). When a new version comes out,
   update every computer.
-- The host presses **Play together on the Wi-Fi > Open my bunker to friends**. If the computer asks whether to accept incoming network
+- The host presses **Play together on the Wi-Fi > Open my bunker to friends**, and a 4-digit **join code** appears
+  (it's also on the Esc menu during a game). If the computer asks whether to accept incoming network
   connections, press **Allow** (on a PC: tick **Private networks**, then **Allow**).
 - Everyone else presses **Play together on the Wi-Fi**. If macOS asks to find devices on your local network, press
-  **Allow**. The game shows up in the list, or you can type the address shown on the host's screen.
+  **Allow**. Type the host's join code, then click the game in the list (or type the address shown on the host's screen).
+- **Wi-Fi dropped?** Join again the same way: you get your mask, your pack and your health back.
 - **Not showing up?** Check that everyone is on the same Wi-Fi (not a guest network), then check
   **System Settings > Privacy & Security > Local Network**: it should be switched on for Fog Apocalypse.
   If the host said **Don't Allow** to incoming connections, change it in
@@ -65,4 +67,5 @@ on a PC or Linux, replace the old folder. Your saved game is kept: it's stored s
   It sends a player name (it starts as "Survivor"; any nickname is fine, it doesn't need a real name) and nothing
   else about you or your computer. Nothing else from the network is saved.
 - **Never set up port forwarding** for ports 24690 or 24691 on your router: the game is for the home network only.
-- Anyone on the same Wi-Fi can see a hosted game and join it, so play on your family network (not a café's).
+- Anyone on the same Wi-Fi can see a hosted game, but only people you tell the join code can get in. It changes every
+  time you open your bunker.

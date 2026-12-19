@@ -14,6 +14,8 @@ var bad := 0
 func _ready() -> void:
 	while game.host and not game.world.nav_ready:
 		await get_tree().physics_frame
+	while not game.host and not game._got_state:          # a friend: wait for the first news from the host
+		await get_tree().physics_frame
 	await wait(0.5)
 	await run()
 	print("RESULT %s: %d ok, %d FAILED" % [Settings.arg("test"), good, bad])
@@ -60,6 +62,37 @@ func look_at(at: Vector3) -> void:
 	var d: Vector3 = at - (game.me.global_position + Vector3(0, 1.62, 0))
 	game.me.yaw = atan2(-d.x, -d.z)
 	game.me.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+
+
+## The same on every computer, if they agree: the things that only change when somebody does something.
+func summary() -> String:
+	var st: Dictionary = game.st
+	var out := {"cars": {}, "vit": {}}
+	for k: String in ["food", "water", "scrap", "masks", "medikits", "intel", "day", "vision", "pump", "door_open", "broken", "cave", "mother", "mods", "shut", "flamer", "plasma", "papers"]:
+		out[k] = st[k]
+	for id: int in st["cars"]:
+		var i: Dictionary = st["cars"][id]
+		out["cars"][id] = [i["kind"], i["ups"], i["seats"], i["cargo"], int(i["hp"]), i["run"], i["lights"]]
+	for id: int in game.vit:
+		var v: Dictionary = game.vit[id]
+		out["vit"][id] = [v["has"], v["on"], v["dead"], v["torn"], v["pack"]]
+	return canon(out)
+
+
+func canon(x: Variant) -> String:
+	if x is Dictionary:
+		var keys: Array = (x as Dictionary).keys()
+		keys.sort_custom(func(a: Variant, b: Variant) -> bool: return str(a) < str(b))
+		var parts: PackedStringArray = []
+		for k: Variant in keys:
+			parts.append("%s:%s" % [str(k), canon(x[k])])
+		return "{" + ",".join(parts) + "}"
+	if x is Array:
+		var parts: PackedStringArray = []
+		for e: Variant in x:
+			parts.append(canon(e))
+		return "[" + ",".join(parts) + "]"
+	return str(int(x)) if x is float else str(x)
 
 
 func fresh() -> void:

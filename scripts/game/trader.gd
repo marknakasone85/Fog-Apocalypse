@@ -61,7 +61,7 @@ func think(delta: float) -> void:
 				for i in 3:
 					game.sound("knock", Vector3(-1.2 + i * 0.05, 1.5, 4.5), 0.0, 1.0)
 				if wait_t < 3.0:
-					game.tell("msg", ["Somebody's knocking. Look out of the window first.", "warn"])
+					game.tell("msg", ["Somebody's knocking. Look before you trade: no lantern means it's a trap.", "warn"])
 			if fake and (game.way_in() or wait_t > 45.0):
 				game.trader_turns(self)
 			elif wait_t > 75.0:
@@ -93,11 +93,18 @@ func take_hit(dmg: float, _scare: float, from: Vector3, by: int, rip := 0) -> vo
 		game.trader_killed(self, by)
 
 
+func is_down() -> bool:
+	return mode == DOWN
+
+
 func show_me(delta: float) -> void:
 	if puppet:
 		t += delta
 		glide(delta)
-	if not has_node("Lantern") and not flags & 64 and t > 0.1:
+	var is_fake: bool = fake if not puppet else flags & 64 != 0
+	if has_node("Lantern") and is_fake:
+		get_node("Lantern").free()
+	if not has_node("Lantern") and not is_fake and t > 0.1:
 		var l := Props.lantern()
 		add_child(l)
 		l.name = "Lantern"
@@ -116,5 +123,5 @@ func show_me(delta: float) -> void:
 	var sk: Skeleton3D = model.get_node("Skeleton")
 	for w: String in ["W_rifle", "W_smg", "S_smg"]:
 		var bi := sk.find_bone(w)
-		if bi >= 0 and not flags & 64:
+		if bi >= 0 and not is_fake:
 			sk.set_bone_pose_scale(bi, Vector3.ONE * 0.0001)

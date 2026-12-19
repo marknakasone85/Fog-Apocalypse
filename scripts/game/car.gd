@@ -38,6 +38,7 @@ var _engine: Node
 var _last := Vector3.ZERO
 var _smoke: CPUParticles3D
 var _bump_t := 0.0
+var _fast := 0.0
 var _was_on := false
 
 
@@ -49,7 +50,7 @@ func setup(g: Node, n: int, k: String) -> void:
 	process_priority = -10                   # before the players, who sit in it
 	process_physics_priority = -10
 	collision_layer = 16
-	collision_mask = 1 | 16
+	collision_mask = 1 | 16 | 32          # the ground and buildings, other vehicles, and the no-parking box at the door
 	floor_snap_length = 0.3
 	d = V.stat(k, [])
 	var half: Vector2 = d["half"]
@@ -124,8 +125,13 @@ func runs() -> bool:
 	return info()["run"] and info()["fuel"] > 0.0
 
 
+## Broken down: it doesn't keep anything out any more.
+func wrecked() -> bool:
+	return info()["hp"] <= 0.0
+
+
 func air() -> bool:
-	return d.get("air", false)
+	return d.get("air", false) and not wrecked()
 
 
 func closed() -> bool:
@@ -134,6 +140,8 @@ func closed() -> bool:
 
 ## Can whoever's in this seat use their own gun, and be grabbed?
 func seat_open(i: int) -> bool:
+	if wrecked() or (i == gun_seat() and i != 0):          # the gunner is up through the roof
+		return true
 	return V.ALL[kind]["seats"][i][2] and not (closed() and kind == "car")
 
 
@@ -200,8 +208,10 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	var real := get_real_velocity()
 	real.y = 0.0
+	_fast = maxf(_fast - delta * 25.0, before.length())      # how fast it was going a moment ago: stopping can take two frames
 	if is_on_wall() and before.length() > 1.5:
-		var hit := (before - real).length()
+		var hit := maxf((before - real).length(), _fast - real.length())
+		_fast = real.length()
 		vel = real * 0.7
 		speed = vel.dot(fwd())
 		if hit > 5.0 and _bump_t <= 0.0:

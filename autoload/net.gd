@@ -26,18 +26,47 @@ var _bcast_t := 0.0
 var _session := ""
 var _connecting := 0.0
 var _kick_after := {}
+var _next_scene := ""
+var join_code := ""        # the host: four digits, new for every game they open; friends have to type it
+var typed_code := ""       # a friend: what they typed
+var _wrong := {}           # address -> [wrong tries, no more until]
 
 
 func _ready() -> void:
-	status.connect(func(t: String) -> void: last_status = t)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	status.connect(func(t: String) -> void:
+		last_status = t
+		if Settings.has_arg("probe"):
+			print("NET ", t))
 	# a connection that doesn't say who it is within 5 s is dropped (so idle ones can't fill the seats)
 	multiplayer.peer_connected.connect(func(id: int) -> void:
+		_patience(id)
 		if multiplayer.is_server():
-			_kick_after[id] = 5.0)
+			_kick_after[id] = 8.0)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+## Change scene, but not right now: Net._process does it, after this frame's network messages have been read and
+## right before the old scene is freed. A change made from a click takes the old scene out of the tree at once, and
+## a friend's message that arrives in between runs on it there (`multiplayer` is null): in the built app that crashes.
+func go_to(scene: String) -> void:
+	_next_scene = scene
+
+
+## ENet gives up on a computer that says nothing for about 5 seconds, and a slow laptop loading the world (or a Wi-Fi
+## hiccup) can take longer than that. Wait 20 to 60 seconds instead.
+func _patience(id: int) -> void:
+	var p := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if p and (multiplayer.is_server() or id == 1) and p.get_peer(id):          # (friends are only connected to the host)
+		p.get_peer(id).set_timeout(32, 20000, 60000)
+
+
+## Tests (a game on --port) use 0000, or --code= on both.
+func _test_code() -> String:
+	return Settings.arg("code", "0000") if Settings.has_arg("port") or Settings.has_arg("code") else ""
 
 
 func is_online() -> bool:
@@ -65,7 +94,8 @@ func host_game() -> String:
 		return "Couldn't host. Is the game already open in another window?"
 	multiplayer.multiplayer_peer = peer
 	_session = str(randi())
-	players = {1: {"name": Profile.player_name()}}
+	join_code = _test_code() if _test_code() != "" else "%04d" % (randi() % 10000)
+	players = {1: {"name": Profile.player_name(), "pid": Profile.player_id()}}
 	stop_listening()
 	_sender = PacketPeerUDP.new()
 	_sender.set_broadcast_enabled(true)
@@ -98,16 +128,18 @@ func leave(go_to_menu := true) -> void:
 	players = {}
 	in_game = false
 	_connecting = 0.0
-	roster_changed.emit()
+	if not go_to_menu or get_tree().current_scene == null or get_tree().current_scene.name != "Game":
+		roster_changed.emit()
 	if go_to_menu:
-		get_tree().change_scene_to_file("res://scenes/menu.tscn")
+		go_to("res://scenes/menu.tscn")
 
 
 # ---------------------------------------------------------------- connection events
 func _on_connected() -> void:
 	_connecting = 0.0
 	status.emit("Connected. Joining...")
-	_register.rpc_id(1, Profile.player_name(), TAG, GD.NET_VERSION)
+	_patience(1)
+	_register.rpc_id(1, Profile.player_name(), TAG, GD.NET_VERSION, Profile.player_id(), _test_code() if _test_code() != "" else typed_code)
 
 
 func _on_connection_failed() -> void:
@@ -117,13 +149,13 @@ func _on_connection_failed() -> void:
 
 
 func _on_server_disconnected() -> void:
-	var reason := end_reason if end_reason != "" else "The host closed the game."
+	var reason := end_reason if end_reason != "" else "Lost the connection to the host. If their game is still going, join again: you keep your things."
 	end_reason = ""
 	var was := in_game
 	leave(false)
 	status.emit(reason)
 	if was:
-		get_tree().change_scene_to_file("res://scenes/menu.tscn")
+		go_to("res://scenes/menu.tscn")
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -136,7 +168,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _register(nm: String, tag: String, version: String) -> void:
+func _register(nm: String, tag: String, version: String, pid: String, code: String) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -146,14 +178,44 @@ func _register(nm: String, tag: String, version: String) -> void:
 	if tag != TAG or version != GD.NET_VERSION:
 		_reject(id, "That game is a different version. Put the newest one on both computers (theirs is %s)." % GD.GAME_VERSION)
 		return
+	var ep := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(id)
+	var addr := ep.get_remote_address() if ep else "?"
+	var w: Array = _wrong.get(addr, [0, 0])
+	if w[0] >= 5 and Time.get_ticks_msec() < w[1]:
+		_reject(id, "Too many wrong codes. Wait a minute, then try again.")
+		return
+	if code != join_code:
+		_wrong[addr] = [w[0] + 1, Time.get_ticks_msec() + 60000]
+		_reject(id, "Wrong code. It's on the host's screen (Esc shows it in a game).")
+		return
+	_wrong.erase(addr)
 	if players.size() >= GD.MAX_PLAYERS:
 		_reject(id, "That bunker is full (%d players)." % GD.MAX_PLAYERS)
 		return
+	pid = pid.substr(0, 40)
+	for old: int in players.keys():          # the same person again (their Wi-Fi dropped): the old connection goes
+		if old != 1 and str(players[old].get("pid", "")) == pid and pid != "":
+			multiplayer.multiplayer_peer.disconnect_peer(old, true)
+			_on_peer_disconnected(old)
 	var clean := nm.strip_edges().substr(0, 16)
-	players[id] = {"name": clean if clean != "" else "Survivor"}
+	players[id] = {"name": _free_name(clean if clean != "" else "Survivor"), "pid": pid if pid != "" else str(id)}
 	_send_roster()
 	if in_game:
 		_load_game.rpc_id(id, cfg)          # late joiners drop straight in
+
+
+## Two people can't have the same name on screen.
+func _free_name(nm: String) -> String:
+	var n := 1
+	var out := nm
+	while players.values().any(func(p: Dictionary) -> bool: return p["name"] == out):
+		n += 1
+		out = "%s %d" % [nm.substr(0, 14), n]
+	return out
+
+
+func player_pid(id: int) -> String:
+	return str(players.get(id, {}).get("pid", str(id)))
 
 
 func _reject(id: int, reason: String) -> void:
@@ -184,21 +246,24 @@ func _set_roster(r: Dictionary) -> void:
 # ---------------------------------------------------------------- starting and ending
 static func _clean_cfg(c: Dictionary) -> Dictionary:
 	var d := str(c.get("difficulty", "normal"))
-	return {"difficulty": d if GD.DIFFICULTY.has(d) else "normal", "seed": int(c.get("seed", 1)), "load": c.get("load", false) == true}
+	# "run": a new number for every game started, so a message meant for the last one isn't taken for this one
+	return {"difficulty": d if GD.DIFFICULTY.has(d) else "normal", "seed": int(c.get("seed", 1)), "load": c.get("load", false) == true, "run": int(c.get("run", 0))}
 
 
 ## On your own (no Wi-Fi).
 func start_offline(c: Dictionary) -> void:
 	leave(false)
 	cfg = _clean_cfg(c)
-	players = {1: {"name": Profile.player_name()}}
+	players = {1: {"name": Profile.player_name(), "pid": Profile.player_id()}}
 	in_game = true
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	go_to("res://scenes/game.tscn")
 
 
 ## Host: everyone in the lobby goes in.
 func start_game(c: Dictionary) -> void:
 	if is_host():
+		c = c.duplicate()
+		c["run"] = randi() % 1000000 + 1
 		_load_game.rpc(_clean_cfg(c))
 
 
@@ -206,7 +271,7 @@ func start_game(c: Dictionary) -> void:
 func _load_game(c: Dictionary) -> void:
 	cfg = _clean_cfg(c)
 	in_game = true
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	go_to("res://scenes/game.tscn")
 
 
 ## Host: everyone starts again (from the last morning).
@@ -245,6 +310,10 @@ func stop_listening() -> void:
 
 
 func _process(delta: float) -> void:
+	if _next_scene != "":
+		var s := _next_scene
+		_next_scene = ""
+		get_tree().change_scene_to_file(s)
 	for id: int in _kick_after.keys():
 		_kick_after[id] -= delta
 		if _kick_after[id] <= 0.0:

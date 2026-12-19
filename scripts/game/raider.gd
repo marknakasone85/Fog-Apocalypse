@@ -80,14 +80,14 @@ func think(delta: float) -> void:
 			_kick_t -= delta
 			if _kick_t <= 0.0:
 				_kick_t = 1.0
-				game.hurt_door(GD.RAIDER["door"], false)
+				game.hurt_door(GD.RAIDER["door"] * (1.0 if game.nearest_person(Vector3.ZERO, 80.0) else 0.4), false)       # (quietly, if nobody's home)
 	elif door_shut:
 		step(Vector3.ZERO, delta)
 		_kick_t -= delta
 		if _kick_t <= 0.0:
 			_kick_t = 1.0
 			if global_position.y < 1.5 and global_position.z > 2.4:
-				game.hurt_door(GD.RAIDER["door"], false)
+				game.hurt_door(GD.RAIDER["door"] * (1.0 if game.nearest_person(Vector3.ZERO, 80.0) else 0.4), false)       # (quietly, if nobody's home)
 		if global_position.z < 2.6 or global_position.y > 1.0:
 			walk_to(Vector3(0, 0, 3.2), GD.RAIDER["walk"], delta)
 	else:
@@ -165,6 +165,10 @@ func take_hit(dmg: float, _scare: float, from: Vector3, by: int, rip := 0) -> vo
 	torn = rip if rip > 0 else (2 if hp < -75.0 else (1 if hp < -35.0 else 0))
 	game.sound("scream" if torn > 0 else "hurt", eye_pos(), 2.0, 0.85 + fmod(uid * 0.13, 0.3))
 	game.raider_down(self, by)
+
+
+func is_down() -> bool:
+	return mode == DOWN
 
 
 func prey_gone() -> bool:

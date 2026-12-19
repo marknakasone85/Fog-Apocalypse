@@ -42,28 +42,36 @@ downloaded.
 - **From the code:** double-click **Play Fog Apocalypse.command**, or run `godot --path .` in the folder. Both need Godot 4.8.
 - **Building the downloads:** `tools/build_all.sh`, then `tools/check_build.sh`.
 
-**Together:** one person picks *Play together on the Wi-Fi > Open my bunker to friends*. The others pick *Play together*
-and click that bunker in the list. Everybody needs the same version.
+**Together:** one person picks *Play together on the Wi-Fi > Open my bunker to friends* and reads out the 4-digit **join
+code** on their screen. The others pick *Play together*, type the code and click that bunker in the list. Everybody needs
+the same version. If your Wi-Fi drops, join again: you get your things back.
 
 ## Staying alive
 
 - **The door:** open for more than 10 seconds and the fog gets in. Shut it and the air cleans itself. They can bash it
-  down at night: stand by it and hold **E** to fix it.
-- **The fog** hurts unless you're wearing a gas mask (**G**). One hangs by the door; two more are in the Old House. Hits crack
+  down at night: stand by it and hold **E** to fix it. One pair of hands keeps up with four or five of them, no more:
+  somebody has to shoot. Nothing on wheels fits in the doorway.
+- **The fog** hurts unless you're wearing a gas mask (**G**). One hangs by the door for each player; two more are in the Old House. Hits crack
   the glass; wipe the blood and dust off with **Z**. On Hard the filters run out.
 - **Monsters, by day:** white eyes mean calm. Run at one and its eyes go orange, then red. Shoot it and it attacks at once.
-  Loud guns bring others over for a look; silencers, the crossbow and the knife don't.
-- **Monsters, at night:** they all hunt you. They bash the door and claw at you through open windows.
-- **Food and water:** search the abandoned buildings and store what you find upstairs.
+  Loud guns bring others over for a look, and the third loud shot close to one makes it attack; silencers, the crossbow
+  and the knife don't.
+- **Monsters, at night:** they all hunt you. They bash the door and claw at you through open windows. You'll hear them
+  coming. Shot dead they drop where they stood; a big gun, a blast or a bumper tears them apart.
+- **Food and water:** search the abandoned buildings and store what you find upstairs. The far-off places have twice
+  as much, and somebody's notes (intel) hidden in each.
 - **Raiders** come to steal it, from day 2. Monsters and raiders fight each other too.
-- **If somebody's killed,** even ripped apart, hold **E** by them with a medikit. Otherwise they're back at sunrise.
+- **If somebody's killed,** even ripped apart, hold **E** by them with a medikit. Nobody coming? After 45 seconds you
+  can crawl back to the bunker, without your pack. Otherwise you're back at sunrise.
+- **Traders** carry a lantern and knock: press **E** at the window to trade army rounds. Somebody at the window with no
+  lantern is a raider. Shoot first: press E and it's a trap.
 - **The radio** tells you once a day what's coming, and every third day there's a supply drop.
 - **Army rounds** are rare, hit twice as hard (**B**), and are the money traders want.
 
 ## Vehicles
 
 The valley is big: 24 places, a loop of roads, and question marks on the map (**M**) until you've been there. Five vehicles
-are out there, broken down. **Hold E** next to one to fix it with scrap, pour in fuel from the Gas Station or from cans you
+are out there. The golf cart and the quad bike still run; the others are broken down. **Hold E** next to one to fix it with scrap, pour in fuel from the Gas Station or from cans you
 find, and drive.
 
 | | Seats | |
@@ -83,7 +91,7 @@ cabin (no mask needed), a gun mount or a grenade launcher. Put what you find in 
 |---|---|
 | **Traps** | Noise Maker, Scare Gun, Shock Plate, Land Mine, Motion Sensor, Lamp, Fire Bomb, Blast Charge |
 | **Gun parts** | silencer, scope, big magazine, laser sight, heavy barrel, infrared sight |
-| **Gear** | better night vision and thermal, the Flamethrower, flares, gas masks |
+| **Gear** | better night vision and thermal, the Flamethrower, the Plasma Rifle (what it hits melts away), flares, gas masks |
 
 ## Finding out what happened
 

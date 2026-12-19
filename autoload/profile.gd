@@ -9,7 +9,7 @@ var data := {}
 func _ready() -> void:
 	if Settings.has_arg("profile"):
 		path = "user://profile_%s.json" % Settings.arg("profile").validate_filename()
-	data = {"name": "Survivor", "best_nights": 0, "last_ip": ""}
+	data = {"name": "Survivor", "best_nights": 0, "last_ip": "", "id": ""}
 	if FileAccess.file_exists(path):
 		var f := FileAccess.open(path, FileAccess.READ)
 		var d: Variant = JSON.parse_string(f.get_as_text()) if f else null
@@ -19,6 +19,9 @@ func _ready() -> void:
 					data[k] = d[k]
 				elif typeof(data[k]) == TYPE_INT and typeof(d.get(k)) == TYPE_FLOAT:
 					data[k] = int(d[k])          # JSON brings every number back as a float
+	if str(data["id"]).length() < 8:          # who this computer's player is, so a host can give them their things back
+		data["id"] = "%08x%08x" % [randi(), randi()]
+		save()
 	if Settings.has_arg("name"):
 		data["name"] = Settings.arg("name").substr(0, 16)
 
@@ -27,6 +30,10 @@ func save() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data, "\t"))
+
+
+func player_id() -> String:
+	return str(data["id"])
 
 
 func player_name() -> String:
@@ -52,9 +59,12 @@ func has_save() -> bool:
 
 
 func write_save(d: Dictionary) -> void:
-	var f := FileAccess.open(save_path(), FileAccess.WRITE)
+	var tmp := save_path() + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f:
 		f.store_var(d)
+		f.close()
+		DirAccess.rename_absolute(tmp, save_path())      # written whole, then swapped in
 
 
 func read_save() -> Dictionary:

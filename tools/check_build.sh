@@ -9,7 +9,20 @@ F=(--solo --profile=test_build --mute --probe --exit-after=12)
 (cd "$T" && godot ${=A} --main-pack "$OUT/windows/Fog Apocalypse/FogApocalypse.exe" -- $F) > "$T/windows.log" 2>&1 &
 (cd "$T" && godot ${=A} --main-pack "$OUT/linux/Fog Apocalypse/FogApocalypse.x86_64" -- $F) > "$T/linux.log" 2>&1 &
 wait
+# Two copies of the built Mac app together: the host presses "Try again" while a busy friend is sending. On a mistake
+# there the editor only logs an error; the built app crashes (that was Goat War's "kicked out after next battle").
+P=$((29000 + RANDOM % 900))
+APP="$OUT/Fog Apocalypse.app/Contents/MacOS/Fog Apocalypse"
+("$APP" --headless --max-fps 60 -- --host --port=$P --no-foes --restart-after=4 --profile=test_build_h --name=Boss --mute --probe --exit-after=30 > "$T/wifi_host.log" 2>&1; echo "EXIT $?" >> "$T/wifi_host.log") &
+sleep 3
+("$APP" --headless --max-fps 60 -- --join=127.0.0.1 --port=$P --busy --profile=test_build_f --name=Pal --mute --probe --exit-after=24 > "$T/wifi_friend.log" 2>&1; echo "EXIT $?" >> "$T/wifi_friend.log") &
+wait
 bad=0
+after=$(sed -n '/CHECK the host presses/,$p' "$T/wifi_host.log" | grep -c 'people=2')
+fa=$(grep -c 'people=2' "$T/wifi_friend.log")
+e=$(grep -c 'SCRIPT ERROR\|^ERROR' "$T/wifi_host.log" "$T/wifi_friend.log" | awk -F: '{s+=$2} END {print s}')
+echo "mac, two together, host presses Try again: $after status lines with both players afterwards, $e errors, host $(grep EXIT "$T/wifi_host.log"), friend $(grep EXIT "$T/wifi_friend.log")"
+(( after >= 2 && fa >= 4 && e == 0 )) && grep -q 'EXIT 0' "$T/wifi_host.log" && grep -q 'EXIT 0' "$T/wifi_friend.log" || { bad=1; grep -m5 'ERROR' "$T/wifi_host.log" "$T/wifi_friend.log"; }
 for o in mac windows linux; do
   n=$(grep -c '^GAME peer=1' "$T/$o.log"); e=$(grep -c 'SCRIPT ERROR\|^ERROR' "$T/$o.log")
   echo "$o: $n status lines, $e errors"

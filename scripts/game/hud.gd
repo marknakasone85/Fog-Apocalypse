@@ -301,6 +301,8 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 	if s["raid"] > 0:
 		return ["RAIDERS!", "Shoot them before they get to your food", Ui.RED]
 	if game.is_night():
+		if not ins and me.riding != 0:
+			return ["DRIVE HOME!", "They're hunting you. Run them over on the way. The bunker is on the compass.", Ui.RED]
 		if not ins:
 			return ["GET INSIDE!", "They're hunting you", Ui.RED]
 		if me.gun() == "":
@@ -319,7 +321,7 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 				return ["WALK, DON'T RUN", "It won't hurt you unless you run at it or shoot", Ui.INK]
 	for uid: int in game.foes:
 		if game.foes[uid].kind == "trader" and game.foes[uid].mode == 1 and ins:
-			return ["SOMEBODY'S AT THE WINDOW", "A lantern means a trader: press E at the front window. No lantern? Don't open up.", Ui.AMBER]
+			return ["SOMEBODY'S AT THE WINDOW", "A lantern means a trader: press E at the front window. No lantern? It's a trap: shoot first.", Ui.AMBER]
 	if v["on"] and maxf(me.dust, me.blood) > 0.6:
 		return ["WIPE YOUR MASK", "Press Z", Ui.INK]
 	if me.light_on and me.battery < 30.0:
@@ -462,7 +464,7 @@ func _draw_hands(s: Vector2, v: Dictionary, me: Node3D) -> void:
 		_box(r, Color(0.25, 0.3, 0.14, 0.8) if me.slot == i else Color(0.03, 0.04, 0.03, 0.5))
 		var t := "-"
 		if i < 2 and names[i] != "":
-			t = {"rifle": "Rifle", "smg": "SMG", "shotgun": "Shotgun", "sniper": "Sniper", "lmg": "MG", "pistol": "Pistol", "revolver": "Revolver", "crossbow": "X-bow", "flamer": "Flamer"}[names[i]]
+			t = {"rifle": "Rifle", "smg": "SMG", "shotgun": "Shotgun", "sniper": "Sniper", "lmg": "MG", "pistol": "Pistol", "revolver": "Revolver", "crossbow": "X-bow", "flamer": "Flamer", "plasma": "Plasma"}[names[i]]
 		elif i >= 2:
 			t = ["Noise", "Scare", "Shock", "Blast", "Fire", "Mine", "Sensor", "Lamp"][i - 2] + (" x%d" % n if n > 0 else "")
 		_text(r.position + Vector2(5, 15), str((i + 1) % 10), 13, Ui.DIM)
@@ -726,7 +728,8 @@ func _draw_msgs(s: Vector2) -> void:
 func _draw_dead(s: Vector2, v: Dictionary) -> void:
 	_text(Vector2(s.x * 0.5, s.y * 0.42), "YOU'RE DOWN", 64, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
 	var alone: bool = game.vit.size() == 1
-	var t := "Shout for a friend with a medikit. Or hold on until morning."
+	var wait_s: float = GD.CRAWL - float(v.get("down", 0.0))
+	var t := "Shout for a friend with a medikit. You can crawl back to the bunker in %d s." % ceili(wait_s) if wait_s > 0.0 else "Press E to crawl back to the bunker (your pack stays here). Or wait for a friend with a medikit."
 	if alone:
 		t = "Press E to use your medikit" if v["pack"]["medikit"] > 0 else "No medikit..."
 	_text(Vector2(s.x * 0.5, s.y * 0.42 + 46), t, 26, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
@@ -789,6 +792,7 @@ func open_bench(tab := "Traps") -> void:
 		if lv < GD.VISION.size() - 1:
 			add.call(["make", "vision"], "Scopes " + str(GD.VISION[lv + 1]["name"]).to_lower(), GD.VISION[lv + 1]["cost"], GD.VISION[lv + 1]["info"])
 		add.call(["make", "flamer"], "Flamethrower", GD.FLAMER_COST if game.intel_step() >= 1 else 9999, "Burns everything close by, and they run from it. Great for eggs." if game.intel_step() >= 1 else "You don't know enough yet. Get more intel.", game.st["flamer"])
+		add.call(["make", "plasma"], "Plasma Rifle", GD.PLASMA_COST if game.intel_step() >= 2 else 9999, "Station 9's cutting tool with the safety off. What it hits melts away to nothing." if game.intel_step() >= 2 else "You don't know enough yet. Get more intel.", game.st["plasma"])
 		add.call(["make", "flare"], "2 Flares", 1, "Press N to throw one. Bright red light for 45 seconds.")
 		add.call(["make", "mask"], "Gas mask", GD.MASK_COST, "For a friend who hasn't got one. It goes on the hook by the door.")
 		if game.counts_filters():
@@ -903,6 +907,7 @@ func open_intel() -> void:
 		items.append(Ui.column([h, Ui.label(Story.PAPERS[i][1], 20, Ui.INK if i == have - 1 else Ui.DIM, 800)], 3))
 	if items.is_empty():
 		items.append(Ui.label("Nothing yet. You get intel by living through the night, from raiders, and from what's left of the monsters you kill in the dark.", 20, Ui.DIM, 800))
+	items.append(Ui.column([Ui.label("The notice on the bunker wall", 21, Ui.AMBER), Ui.label(" ".join(Story.NOTICE), 20, Ui.DIM, 800)], 3))
 	var list := Ui.column(items, 16)
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(840, 330)
@@ -933,7 +938,7 @@ func open_pause() -> void:
 		Ui.label("PAUSED" if alone else "MENU (the game goes on)", 34, Ui.ACID),
 		Ui.button("Back to the game", close_panel, 420),
 		Ui.settings_rows(),
-		Ui.label("The game saves itself every morning.", 18, Ui.DIM),
+		Ui.label("The game saves itself every morning." + ("   Join code for friends: %s" % Net.join_code if Net.is_host() else ""), 18, Ui.ACID if Net.is_host() else Ui.DIM),
 		Ui.button("Leave the game", func() -> void:
 			get_tree().paused = false
 			Net.leave(), 420)], 16))

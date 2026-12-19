@@ -84,10 +84,10 @@ func run() -> void:
 	Input.action_release("back")
 	await wait(0.3)
 	# into a wall
-	move(car, Vector3(0, 0.05, 17), 0.0)
+	move(car, Vector3(0, 0.05, 30), 0.0)
 	var h0: float = i["hp"]
 	Input.action_press("forward")
-	await wait(2.2)
+	await wait(3.4)
 	Input.action_release("forward")
 	check("it can't drive through the bunker, and a crash hurts it", game.cars[car].global_position.z > 5.5 and i["hp"] < h0, "z=%.1f, %d damage" % [game.cars[car].global_position.z, h0 - i["hp"]])
 	await tap("use")
@@ -180,6 +180,13 @@ func run() -> void:
 	var banged: float = await until(func() -> bool: return st["cars"][ark]["hp"] < 1899.0, 10.0)
 	check("in the Ark they claw the metal, not you", banged >= 0.0 and v["hp"] > 99.0, "%.1f s" % banged)
 	check("and you can breathe", not game.in_fog(me))
+	st["cars"][ark]["hp"] = 0.0                      # wrecked: it keeps nothing out
+	st["cars"][ark]["run"] = false
+	var hurt: float = await until(func() -> bool: return v["hp"] < 99.0, 8.0)
+	check("a WRECKED Ark doesn't protect you", hurt >= 0.0 and game.in_fog(me), "%.1f s" % hurt)
+	st["cars"][ark]["hp"] = 1900.0
+	st["cars"][ark]["run"] = true
+	fresh()
 	await tap("use")
 	# a quad bike is no protection
 	clear_foes()
@@ -192,6 +199,48 @@ func run() -> void:
 	m.angry_t = 99.0
 	var bit: float = await until(func() -> bool: return v["hp"] < 99.0, 10.0)
 	check("on the quad bike they get you", bit >= 0.0, "%.1f s" % bit)
+	# you can't walk through one, and nothing on wheels fits in the doorway
+	clear_foes()
+	game.do("leave")
+	await wait(0.3)
+	fresh()
+	move(the("humvee"), Vector3(40, 0.05, 60), PI * 0.5)
+	st["cars"][the("humvee")]["run"] = true
+	st["cars"][the("humvee")]["hp"] = 800.0
+	put(Vector3(40, 0.05, 64))
+	me.yaw = 0.0
+	Input.action_press("forward")
+	await wait(2.5)
+	Input.action_release("forward")
+	check("you can't walk through a vehicle", me.global_position.z > 61.0, me.global_position.z)
+	move(atv, Vector3(0, 0.05, 16), 0.0)
+	await get_in(atv)
+	Input.action_press("forward")
+	await wait(2.5)
+	Input.action_release("forward")
+	check("nothing on wheels gets into the bunker's doorway", game.cars[atv].global_position.z > 9.0, game.cars[atv].global_position.z)
+	# a car parked across the way to the door keeps nothing out (they climb over it)
+	game.do("leave")
+	await wait(0.4)
+	clear_foes()
+	st["hour"] = 22.0
+	st["door_hp"] = 100.0
+	var car_was: Vector3 = game.cars[car].global_position
+	var yaw_was: float = game.cars[car].yaw
+	move(car, Vector3(0, 0.05, 11.2), PI * 0.5)
+	put(Vector3(0, 0.05, 1.0))
+	for k in 4:
+		var hm: Node3D = game.spawn_foe("stalker", Vector3(k * 1.5 - 2.2, 0, 16))
+		hm.mode = Monster.HUNT
+		hm.angry_t = 999.0
+	var bashed: float = await until(func() -> bool: return st["door_hp"] < 99.0, 25.0)
+	check("a car parked in front of the door keeps nothing out", bashed >= 0.0, "%.1f s, door %d" % [bashed, st["door_hp"]])
+	clear_foes()
+	move(car, car_was, yaw_was)
+	st["hour"] = 12.0
+	st["door_hp"] = 100.0
+	fresh()
+	await wait(0.3)
 	# the golf cart is quiet; an engine isn't
 	clear_foes()
 	game.do("leave")

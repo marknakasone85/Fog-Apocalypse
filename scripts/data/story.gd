@@ -11,7 +11,16 @@ const PAPERS := [
 	["Map with a red circle", "\"All the tracks lead back to one hill. I found a steel door in the rock, grown over with something like skin. It wasn't always a cave.\""],
 	["Station 9 lab report", "\"The sample from under the ice isn't dead. Radiation wakes it up. Compound K makes it grow. It must NEVER be given both.\""],
 	["A photograph", "The Station 9 staff picnic. 31 people, smiling. Somebody has crossed out their names and written: Stalker. Stalker. Crawler. Brute."],
-	["Dr. Vera Holm's diary", "\"I was standing nearest when the tank broke. I can hear all of them now. They call me Mother. My heart is still where it always was.\""],
+	["A hunter's last note", "\"I got as far as the big chamber. The huge one can't move from its nest. When it screams, its chest opens, and something in there glows. Aim for that.\""],
+]
+
+## On the bunker wall when you arrive (played at the start, and always on the intel board).
+## It answers three things: why there are guns but no food, why the fog doesn't change YOU, and why a medikit works.
+const NOTICE := [
+	"BUNKER 9-B. Shelter for the staff of Station 9.",
+	"Weapons and ammunition for a long siege. The food store was emptied before you got here.",
+	"Every medikit holds a dose of blocker. Blocker stops the change.",
+	"It does not stop the fog killing you. Wear your mask.",
 ]
 
 ## The last recording, in the lab behind the Mother.
@@ -23,7 +32,8 @@ const LAST_LOG := [
 	"It drank the radiation. It ate the chemical. It grew.",
 	"The fog is its breath. Everyone who breathed it changed.",
 	"First us. Then the whole town. The monsters are the people who lived here.",
-	"I was the first. If you're hearing this, you've already met me.",
+	"I was standing nearest when the tank broke. I was the first. They call me Mother now.",
+	"If you're hearing this, you've already met me. Thank you.",
 	"The bunker by the road was built for us. We never reached it.",
 	"It's still growing, in the tank in front of you. Blow it up. Please.",
 ]

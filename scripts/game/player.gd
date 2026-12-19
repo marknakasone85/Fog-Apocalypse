@@ -13,6 +13,7 @@ const Car := preload("res://scripts/game/car.gd")
 const NET_SIZE := 9
 const REACH := 2.7
 
+const PLASMA := Color(0.3, 1.0, 0.85)
 var game: Node
 var id := 1
 var mine := false
@@ -93,7 +94,7 @@ func start(g: Node, peer: int, is_mine: bool, n: int) -> void:
 	mine = is_mine
 	name = "P%d" % peer
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 16             # the world, and vehicles
 	floor_max_angle = deg_to_rad(50.0)
 	floor_snap_length = 0.35
 	_shape = CollisionShape3D.new()
@@ -454,7 +455,7 @@ func _buttons(delta: float, dead: bool) -> void:
 		return
 	if dead:
 		if Input.is_action_just_pressed("use"):
-			game.do("selfrevive")
+			game.do("selfrevive" if game.vit.size() == 1 else "crawl")
 		_use_t = 0.0
 		hold = 0.0
 		return
@@ -585,8 +586,8 @@ func _cycle(d: int) -> void:
 # ---------------------------------------------------------------- guns
 ## Take a gun from the wall (they never run out).
 func take_gun(g: String) -> void:
-	if g == "flamer" and not game.st["flamer"]:
-		game.hud.note("Build it at the workbench first, when you know what they're afraid of", false)
+	if GD.BUILT.has(g) and not game.st[g]:
+		game.hud.note("Build it at the workbench first, when you know enough about them", false)
 		return
 	var i := guns.find(g)
 	if i < 0:
@@ -628,7 +629,7 @@ func _make_gun() -> void:
 	_muzzle = _gun_node.get_meta("muzzle")
 	var b := Kit.MM.MB.new()          # two gloved hands
 	b.raw(Color(0.09, 0.09, 0.08), 0.8)
-	var l: Vector3 = {"shotgun": Vector3(-0.01, -0.03, -0.33), "pistol": Vector3(-0.02, -0.07, 0.04), "revolver": Vector3(-0.02, -0.06, 0.07), "flamer": Vector3(0.0, -0.12, -0.2)}.get(g, Vector3(-0.01, -0.03, -0.22))
+	var l: Vector3 = {"shotgun": Vector3(-0.01, -0.03, -0.33), "pistol": Vector3(-0.02, -0.07, 0.04), "revolver": Vector3(-0.02, -0.06, 0.07), "flamer": Vector3(0.0, -0.12, -0.2), "plasma": Vector3(0.0, -0.06, -0.2)}.get(g, Vector3(-0.01, -0.03, -0.22))
 	b.sphere(Vector3(0.0, -0.06, 0.03), 0.042, 9, 6, Vector3(0.9, 1.15, 1.0))
 	b.sphere(l + Vector3(0, -0.005, 0), 0.042, 9, 6, Vector3(1.1, 0.9, 1.25))
 	b.raw(Color(0.2, 0.22, 0.15), 0.95)
@@ -670,7 +671,7 @@ func _show_gun(delta: float, dead: bool) -> void:
 	var gg := gun()
 	var line := 0.126
 	if gg != "":
-		line = {"shotgun": 0.1, "pistol": 0.101, "revolver": 0.093, "crossbow": 0.126, "flamer": 0.1}.get(gg, 0.126)
+		line = {"shotgun": 0.1, "pistol": 0.101, "revolver": 0.093, "crossbow": 0.126, "flamer": 0.1, "plasma": 0.1}.get(gg, 0.126)
 		var fitted: Array = game.st["mods"].get(gg, [])
 		if "scope" in fitted or "infrared" in fitted:
 			line = (0.15 if gg in ["rifle", "smg", "lmg", "sniper"] else 0.11) + 0.02
@@ -791,7 +792,9 @@ func _fire(pressed: bool) -> void:
 		if g == "flamer":
 			game.fx.flame(mz, end)
 		elif i < 5 and g != "crossbow":
-			game.fx.shot(mz, end, Color(1.0, 0.8, 0.45) if not mil_on else Color(1.0, 0.45, 0.2), i == 0 and not d.get("quiet", false))
+			game.fx.shot(mz, end, PLASMA if g == "plasma" else (Color(1.0, 0.8, 0.45) if not mil_on else Color(1.0, 0.45, 0.2)), i == 0 and not d.get("quiet", false))
+			if g == "plasma":
+				game.fx.flash(end, PLASMA, 5.0, 7.0)
 	if g == "flamer":
 		_squirt -= 1.0
 		if _squirt <= 0.0:
@@ -799,7 +802,7 @@ func _fire(pressed: bool) -> void:
 			Sfx.play3d("whoosh", mz, 2.0, randf_range(0.8, 1.1))
 	else:
 		Sfx.play3d(d["sound"] if not d.get("quiet", false) or g == "crossbow" else "hushed", mz, -3.0)
-	var strong: bool = mil_on and game.my()["pack"]["mil"] > 0 and not g in ["crossbow", "flamer"]
+	var strong: bool = mil_on and game.my()["pack"]["mil"] > 0 and not g in ["crossbow", "flamer", "plasma"]
 	if mil_on and not strong and game.my()["pack"]["mil"] <= 0:
 		mil_on = false
 	var k := deg_to_rad(d["kick"]) * lerpf(1.0, 0.65, _aim_f)
@@ -947,7 +950,7 @@ func _describe(v: Dictionary) -> void:
 	var text := ""
 	var long := ""
 	match target["kind"]:
-		"gun": text = "Take the %s" % GD.GUNS[target["arg"]]["name"] if target["arg"] != "flamer" or s["flamer"] else "(Flamethrower: build it at the workbench)"
+		"gun": text = "Take the %s" % GD.GUNS[target["arg"]]["name"] if not GD.BUILT.has(target["arg"]) or s[target["arg"]] else "(%s: build it at the workbench)" % GD.BUILT[target["arg"]]
 		"radio": text = "Listen to the radio"
 		"trade": text = "Trade"
 		"ammo": text = "Fill up on ammo (never runs out)"
@@ -1075,7 +1078,10 @@ func _tap(u: Dictionary) -> void:
 		"bench":
 			game.do("bench")
 			game.hud.open_bench()
-		"trade": game.hud.open_trade(u["arg"])
+		"trade":
+			game.do("hail", u["arg"])
+			if game.foes.has(u["arg"]) and not game.foes[u["arg"]].flags & 64:
+				game.hud.open_trade(u["arg"])
 		"car":
 			if game.st["cars"][u["arg"]]["run"]:
 				game.do("ride", u["arg"])
@@ -1153,7 +1159,7 @@ func _show_other(delta: float) -> void:
 	elif torn_shown != 2:
 		model.visible = true
 	People.animate(model, {"speed": moving.length() if riding == 0 else 0.0, "move": Vector2(lv.x, -lv.z), "aim_pitch": _aim_pitch, "sprint": moving.length() > GD.WALK + 1.0,
-		"air": _flags & 16 != 0 or riding != 0, "firing": _shot_t > 0.0, "dead": v.get("dead", false), "weapon": {"pistol": "smg", "revolver": "smg", "crossbow": "rifle", "flamer": "lmg"}.get(GD.GUN_ORDER[_gun], GD.GUN_ORDER[_gun]) if _gun >= 0 and _gun < GD.GUN_ORDER.size() else "rifle"}, delta)
+		"air": _flags & 16 != 0 or riding != 0, "firing": _shot_t > 0.0, "dead": v.get("dead", false), "weapon": {"pistol": "smg", "revolver": "smg", "crossbow": "rifle", "flamer": "lmg", "plasma": "rifle"}.get(GD.GUN_ORDER[_gun], GD.GUN_ORDER[_gun]) if _gun >= 0 and _gun < GD.GUN_ORDER.size() else "rifle"}, delta)
 	model.position.y = -0.35 if _flags & 1 else 0.0
 
 
@@ -1171,7 +1177,7 @@ func show_shot(to: Vector3, g: String) -> void:
 		return
 	var quiet: bool = _d(g).get("quiet", false)
 	if g != "crossbow":
-		game.fx.shot(mz, to, Color(1.0, 0.8, 0.45), not quiet)
+		game.fx.shot(mz, to, PLASMA if g == "plasma" else Color(1.0, 0.8, 0.45), not quiet)
 	Sfx.play3d(_d(g)["sound"] if not quiet or g == "crossbow" else "hushed", mz)
 
 

@@ -56,6 +56,13 @@ static func make(name: String, v: int, rate: int, rng: RandomNumberGenerator) ->
 		"squelch": return squelch(rate, rng)
 		"scream": return scream(rate, rng)
 		"scratch": return scratch(rate, rng)
+		"shriek": return shriek(rate, rng)
+		"plasma": return plasma(rate, rng)
+		"wail": return wail(rate, rng)
+		"chitter": return chitter(rate, rng)
+		"claw": return claw(rate, rng)
+		"roar": return roar(rate, rng)
+		"deathcry": return deathcry(rate, rng)
 		"whisper": return whisper(rate, rng)
 		"mother": return mother(rate, rng)
 		"fire": return fire(rate, rng)
@@ -127,6 +134,113 @@ static func howl(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
 		[420.0, 560.0, 7.0, 1.0], [980.0, 800.0, 8.0, 0.5], 9.0, 0.25, 0.22, 0.03, 4.5, 0.03, amp, rng)
 	b = S.echo(b, rate, 0.43, 0.42, 900.0)
 	return S.finish(b, rate, 0.89, 1.2, 60.0)
+
+
+## It's seen you. A scream from two throats at once, a little out of tune with each other, that cracks in the middle.
+static func shriek(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.82, 1.22)
+	var crack := rng.randf_range(0.45, 0.75)
+	var b := S.make(2.5, rate)
+	var amp := pf([0.0, 0.0, 0.03, 1.0, crack, 0.95, crack + 0.06, 0.3, crack + 0.13, 1.0, 1.35, 0.8, 1.7, 0.0])
+	var f: Array = [0.0, 380.0, 0.1, 900.0, crack, 1050.0, crack + 0.07, 610.0, crack + 0.14, 1190.0, 1.2, 960.0, 1.7, 290.0]
+	var one := PackedFloat32Array()
+	var two := PackedFloat32Array()
+	for i in f.size():
+		one.append(f[i] * (j if i % 2 == 1 else 1.0))
+		two.append(f[i] * (j * 1.067 if i % 2 == 1 else 1.0))
+	b = M.voice(b, rate, 0.0, 1.7, 1.0, one, [1400.0, 1100.0, 5.0, 1.0], [2900.0, 2300.0, 7.0, 0.9], 57.0, 0.45, 0.3, 0.1, 9.0, 0.05, amp, rng)
+	b = M.voice(b, rate, 0.0, 1.7, 0.7, two, [1200.0, 900.0, 4.0, 1.0], [2500.0, 2000.0, 6.0, 0.7], 43.0, 0.6, 0.4, 0.14, 11.0, 0.06, amp, rng)
+	# the rattle in its chest underneath
+	b = M.voice(b, rate, 0.0, 1.7, 0.45, pf([0.0, 95.0 * j, 0.6, 130.0 * j, 1.7, 60.0 * j]), [350.0, 300.0, 3.0, 1.0],
+		[900.0, 700.0, 4.0, 0.5], 27.0, 0.85, 0.4, 0.1, 5.0, 0.03, amp, rng)
+	b = S.echo(b, rate, 0.21, 0.3, 2200.0)
+	return S.finish(b, rate, 0.89, 2.3, 80.0)
+
+
+## They were people once. Somebody crying out there, nearly a person's voice, and something growling inside it.
+static func wail(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.86, 1.16)
+	var b := S.make(4.3, rate)
+	var amp := pf([0.0, 0.0, 0.5, 0.8, 1.1, 0.35, 1.5, 1.0, 2.3, 0.5, 2.6, 0.9, 3.3, 0.0])
+	b = M.voice(b, rate, 0.0, 3.3, 1.0, pf([0.0, 250.0 * j, 0.5, 340.0 * j, 1.1, 270.0 * j, 1.5, 430.0 * j, 2.3, 310.0 * j, 2.6, 380.0 * j, 3.3, 180.0 * j]),
+		[720.0, 560.0, 6.0, 1.0], [1250.0, 1000.0, 8.0, 0.7], 5.5, 0.35, 0.3, 0.035, 6.0, 0.045, amp, rng)
+	b = M.voice(b, rate, 0.9, 2.4, 0.42, pf([0.0, 110.0 * j, 1.2, 150.0 * j, 2.4, 70.0 * j]), [300.0, 260.0, 3.0, 1.0],
+		[800.0, 600.0, 4.0, 0.5], 21.0, 0.8, 0.35, 0.1, 5.0, 0.03, pf([0.0, 0.0, 0.8, 0.3, 1.6, 1.0, 2.4, 0.0]), rng)
+	b = S.echo(b, rate, 0.37, 0.38, 1400.0)
+	return S.finish(b, rate, 0.89, 1.3, 70.0)
+
+
+## Clicking in its throat, faster and faster, then a wet breath in. It does this when it's listening for you.
+static func chitter(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.82, 1.22)
+	var b := S.make(1.9, rate)
+	var at := 0.05
+	var gap := rng.randf_range(0.09, 0.13)
+	for i in 16:
+		var k := j * rng.randf_range(0.92, 1.08)
+		b = S.thump(b, rate, at, 0.75, 950.0 * k, 430.0 * k, 0.006, 0.0005, 0.011)
+		b = S.band(b, rate, at, 0.03, 0.5, 2300.0 * k, 1500.0 * k, 6.0, 0.001, 0.02, rng)
+		at += gap
+		gap = maxf(gap * 0.86, 0.028)
+	b = M.voice(b, rate, at, 0.6, 0.55, pf([0.0, 70.0 * j, 0.6, 108.0 * j]), [400.0, 700.0, 4.0, 1.0], [1300.0, 1800.0, 5.0, 0.6],
+		30.0, 0.9, 0.6, 0.1, 5.0, 0.03, pf([0.0, 0.0, 0.15, 0.8, 0.6, 0.0]), rng)
+	return S.finish(b, rate, 0.85, 1.5, 60.0)
+
+
+## Claws dragged down the steel door: a hand lands, three claws shriek on the metal, and the door groans.
+static func claw(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.82, 1.22)
+	var long := rng.randf_range(0.55, 0.85)
+	var b := S.make(1.6, rate)
+	b = S.thump(b, rate, 0.0, 0.7, 110.0, 60.0, 0.03, 0.003, 0.09)
+	for k in 3:
+		b = S.band(b, rate, 0.04 + k * 0.035, long, 0.6, 2100.0 * j * (1.0 + k * 0.13), 3300.0 * j * (1.0 + k * 0.11), 14.0, 0.03, 0.25, rng)
+	b = S.band(b, rate, 0.04, long + 0.05, 0.5, 700.0 * j, 520.0 * j, 9.0, 0.04, 0.3, rng)
+	b = S.crackle(b, rate, 0.05, long, 0.45, 70, 0.0012, 5000.0, rng, 0.3)
+	b = S.echo(b, rate, 0.09, 0.25, 2500.0)
+	return S.finish(b, rate, 0.85, 1.6)
+
+
+## The big one, coming. You feel it before you see it.
+static func roar(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.9, 1.1)
+	var b := S.make(3.5, rate)
+	var amp := pf([0.0, 0.0, 0.12, 1.0, 1.3, 0.95, 2.0, 0.5, 2.6, 0.0])
+	b = M.voice(b, rate, 0.0, 2.6, 1.0, pf([0.0, 95.0 * j, 0.25, 165.0 * j, 1.2, 140.0 * j, 2.6, 62.0 * j]), [520.0, 330.0, 4.0, 1.0],
+		[1300.0, 800.0, 5.0, 0.8], 24.0, 0.7, 0.4, 0.07, 5.0, 0.03, amp, rng)
+	b = M.voice(b, rate, 0.0, 2.6, 0.8, pf([0.0, 48.0 * j, 0.25, 82.0 * j, 1.2, 70.0 * j, 2.6, 31.0 * j]), [240.0, 170.0, 3.0, 1.0],
+		[600.0, 380.0, 4.0, 0.5], 13.0, 0.6, 0.3, 0.06, 4.0, 0.02, amp, rng)
+	b = M.voice(b, rate, 0.05, 1.2, 0.35, pf([0.0, 400.0 * j, 0.2, 620.0 * j, 1.2, 330.0 * j]), [1100.0, 800.0, 5.0, 1.0],
+		[2400.0, 1800.0, 6.0, 0.7], 41.0, 0.6, 0.5, 0.12, 8.0, 0.05, pf([0.0, 0.0, 0.1, 1.0, 0.7, 0.5, 1.2, 0.0]), rng)
+	b = M.rumble(b, rate, 0.1, 0.5, 0.2, 1.2, 260.0, 70.0, rng)
+	b = S.echo(b, rate, 0.31, 0.3, 700.0)
+	return S.finish(b, rate, 0.89, 2.4, 22.0)
+
+
+## Dying: the scream falls and drowns.
+static func deathcry(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.82, 1.22)
+	var b := S.make(2.4, rate)
+	b = M.voice(b, rate, 0.0, 1.6, 1.0, pf([0.0, 760.0 * j, 0.15, 880.0 * j, 0.6, 520.0 * j, 1.1, 260.0 * j, 1.6, 90.0 * j]), [1300.0, 500.0, 5.0, 1.0],
+		[2600.0, 1100.0, 6.0, 0.8], 33.0, 0.5, 0.4, 0.12, 9.0, 0.06, pf([0.0, 0.0, 0.04, 1.0, 0.5, 0.8, 1.0, 0.6, 1.6, 0.0]), rng)
+	b = M.voice(b, rate, 0.3, 1.3, 0.6, pf([0.0, 120.0 * j, 1.3, 45.0 * j]), [350.0, 200.0, 3.0, 1.0], [900.0, 500.0, 4.0, 0.5],
+		17.0, 0.9, 0.5, 0.1, 4.0, 0.03, pf([0.0, 0.0, 0.3, 1.0, 1.3, 0.0]), rng)
+	b = S.crackle(b, rate, 0.6, 1.2, 0.3, 80, 0.003, 1800.0, rng, 0.5)
+	return S.finish(b, rate, 0.89, 2.0, 40.0)
+
+
+## The Plasma Rifle: a crack, a falling whine, and the air closing behind it.
+static func plasma(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var j := rng.randf_range(0.94, 1.06)
+	var b := S.make(1.1, rate)
+	b = S.nwave(b, rate, 0.0, 0.7, 0.0005)
+	b = S.tone(b, rate, 0.0, 0.5, 0.8, 2900.0 * j, 240.0 * j, 0.002, 0.3, 0.4, 0.2)
+	b = S.tone(b, rate, 0.0, 0.42, 0.5, 4300.0 * j, 520.0 * j, 0.002, 0.25, 0.3, 0.0, 60.0, 0.06)
+	b = S.band(b, rate, 0.0, 0.45, 0.7, 6000.0, 900.0, 3.0, 0.002, 0.3, rng)
+	b = S.thump(b, rate, 0.0, 0.9, 150.0, 48.0, 0.05, 0.002, 0.1)
+	b = S.crackle(b, rate, 0.03, 0.35, 0.3, 30, 0.001, 6000.0, rng, 0.6)
+	b = S.echo(b, rate, 0.17, 0.25, 2400.0)
+	return S.finish(b, rate, 0.89, 1.8)
 
 
 ## Scared off.

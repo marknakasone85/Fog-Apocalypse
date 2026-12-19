@@ -87,6 +87,10 @@ func take_hit(dmg: float, _scare: float, _from: Vector3, _by: int, _rip := 0) ->
 		_pop(false)
 
 
+func is_down() -> bool:
+	return mode == BURST
+
+
 func show_me(delta: float) -> void:
 	if puppet:
 		t += delta

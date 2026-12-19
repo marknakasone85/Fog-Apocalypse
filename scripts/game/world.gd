@@ -24,6 +24,8 @@ var _tiles_left := 0
 var rng := RandomNumberGenerator.new()
 var lightning := 0.0
 var _noise := FastNoiseLite.new()
+var _far_place := false
+var _paper_in := true
 var _grass_mesh: Mesh
 var _grass_cells := {}          # squares of grass that exist so far (made as you get near them)
 var _ranged: Array = []         # things that aren't drawn far away (the fog hides them), until the ending
@@ -215,6 +217,32 @@ func _ground() -> void:
 	cs.shape = bx
 	cs.position.y = -1.0
 	sb.add_child(cs)
+	# nothing on wheels fits in the bunker's doorway (so nobody can park the door shut)
+	var gate := StaticBody3D.new()
+	gate.name = "NoParking"
+	gate.collision_layer = 32
+	gate.collision_mask = 0
+	var gs := CollisionShape3D.new()
+	var gb := BoxShape3D.new()
+	gb.size = Vector3(4.6, 4.0, 4.4)
+	gs.shape = gb
+	gs.position = Vector3(0, 2.0, 6.6)
+	gate.add_child(gs)
+	add_child(gate)
+	var paint := StandardMaterial3D.new()          # ... and yellow lines on the ground to say so
+	paint.albedo_color = Color(0.62, 0.52, 0.12)
+	paint.roughness = 0.95
+	for e: Array in [[0.0, 4.45, 4.6, 0.14, 0.0], [0.0, 8.75, 4.6, 0.14, 0.0], [-2.23, 6.6, 0.14, 4.3, 0.0], [2.23, 6.6, 0.14, 4.3, 0.0],
+			[-1.1, 6.6, 0.14, 5.0, 0.6], [0.0, 6.6, 0.14, 5.0, 0.6], [1.1, 6.6, 0.14, 5.0, 0.6]]:
+		var line := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(e[2], 0.02, e[3])
+		line.mesh = bm
+		line.material_override = paint
+		line.position = Vector3(e[0], 0.012, e[1])
+		line.rotation.y = e[4]
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(line)
 	# the edge of the world: nobody gets out of the fog
 	for s: float in [-1.0, 1.0]:
 		for ax in 2:
@@ -273,7 +301,11 @@ func _place(p: Dictionary) -> void:
 	_window_bits(k, front, -hx, hz, true)
 	_window_bits(k, back, -hx, -hz, false)
 	_roof(k, kind, w, d, high, col)
+	_far_place = (p["pos"] as Vector2).length() > GD.FAR
+	_paper_in = false
 	_inside(k, p, kind, hx - t, hz - t)
+	_far_place = false
+	_paper_in = true
 	_sign(k, p, hz, high, dw)
 	_extras(k, p, w, d, high)
 	_far(k.done())
@@ -464,7 +496,9 @@ func _inside(k: Kit, p: Dictionary, kind: String, x: float, z: float) -> void:
 
 
 func _add(k: Kit, kind: String, local: Vector3, place: String, fixed := {}) -> void:
-	containers.append({"kind": kind, "pos": k.spot(local), "place": place, "fixed": fixed})
+	# far-off places are worth the trip: twice the loot, and the first cupboard in each has a piece of intel
+	containers.append({"kind": kind, "pos": k.spot(local), "place": place, "fixed": fixed, "far": _far_place, "paper": _far_place and not _paper_in})
+	_paper_in = true
 
 
 func _rot(k: Kit, at: Vector3, yaw: float) -> void:

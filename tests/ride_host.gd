@@ -45,4 +45,32 @@ func run() -> void:
 	await wait(2.5)
 	Input.action_release("forward")
 	check("and drive it yourself", absf(c.global_position.x - x0) + absf(c.global_position.z - 19.0) > 5.0, c.global_position)
-	await wait(4.0)
+	# things only a friend's computer can get wrong
+	var at: Vector3 = game.people_nodes[pal].global_position
+	var r: Node3D = game.spawn_foe("raider", at + Vector3(4, 0, 0))
+	r.take_hit(999.0, 0.0, at, 1)
+	game._land(4242, at + Vector3(-5, 0, 0), "fire")
+	# down with nobody coming: crawl back
+	c.speed = 0.0
+	c.vel = Vector3.ZERO
+	await wait(0.2)
+	game.do("leave")
+	await wait(0.4)
+	game.my()["pack"]["scrap"] = 5
+	game.hurt_person(game.me, 999.0, Vector3.ZERO, "a test")
+	await wait(0.3)
+	Input.action_press("use")
+	await wait(0.1)
+	Input.action_release("use")
+	await wait(0.3)
+	check("down: you can't crawl back straight away", game.my()["dead"])
+	game.my()["down"] = GD.CRAWL
+	Input.action_press("use")
+	await wait(0.1)
+	Input.action_release("use")
+	await wait(0.4)
+	check("after 45 s you crawl back to the bunker, without your pack", not game.my()["dead"] and game.me.inside() and game.my()["pack"]["scrap"] == 0 and game.bags.size() >= 2, game.bags.size())
+	st["scrap"] = 777
+	await wait(1.5)
+	print("SUM %s" % summary())
+	await wait(11.0)

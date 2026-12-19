@@ -40,8 +40,8 @@ var empty := {}                 # container index -> true
 var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DOOR_HP, "door_t": 0.0, "broken": false, "shut": [false, false],
 	"fog": 0.0, "food": 4, "water": 4, "scrap": 6, "masks": 1, "medikits": 2, "vision": 1, "raid": 0, "over": false,
 	"intel": 0, "cave": false, "boss": -1.0, "mother": true, "log": false, "won": false, "kills": 0, "raiders": 0, "revives": 0,
-	"mods": {}, "flamer": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0,
-	"cars": {}, "seen": {}, "pump": 4}
+	"mods": {}, "flamer": false, "plasma": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0,
+	"cars": {}, "seen": {}, "pump": 4, "papers": {}}
 var density := 0.05
 var paused_by_me := false
 
@@ -62,9 +62,26 @@ var _fire_budget := {}          # peer id -> game time their gun is ready again
 var _time := 0.0                # seconds played (stops when paused)
 var _geiger := 0.0
 var _howl_t := 20.0
+var _heard_night := false
+var _chorus := 0
+var _chorus_t := 0.0
 var _bang_t := 0.0
 var _probe_t := 0.0
 var _loaded_packs := {}
+var _busy := false
+var _acts: Array = []           # a friend: [number, kind, arg] the host hasn't confirmed yet
+var _act_seq := 0
+var _acts_t := 0.0
+var _acts_done := {}            # the host: friend -> the last number done
+var _told := {}                # "s/0/hour", "c/3/fuel", "v/1/hp" -> what the friends were last told (host)
+var _resend := {}              # the same -> how many more times it goes out
+var _turn := 0
+var _welcomed := {}             # friend -> when they were last sent everything
+var _got_state := false         # a friend: the first news from the host is here
+var _hello_t := 0.0
+var _win_stats := {}
+var _pids := {}                 # peer id -> who they are (Profile.player_id)
+var _gone := {}                 # who -> what they had when they dropped out: they get it back if they rejoin
 var cars := {}                  # id -> Car (what's in them is in st["cars"])
 var _noise_t := 0.0
 var fires := {}                 # id -> {pos, t}: burning ground
@@ -100,7 +117,7 @@ func _ready() -> void:
 	hud.game = self
 	add_child(hud)
 	Net.roster_changed.connect(_people_changed)
-	Net.player_left.connect(func(id: int) -> void: _ready_peers.erase(id))
+	Net.player_left.connect(_friend_left)
 	if host:
 		st["cars"] = V.fresh()
 		for c: int in st["cars"]:
@@ -119,10 +136,14 @@ func _ready() -> void:
 		for i in GD.day_monsters(st["day"]):
 			_spawn_monster(false)
 		tell("msg", ["DAY %d. Find food and water before dark." % st["day"], "big"])
+		if int(st["day"]) == 1 and not Net.cfg["load"]:
+			tell("story", [Story.NOTICE])
 	else:
 		_c_ready.rpc_id(1)
 	Sfx.music_play("battle")
 	Sfx.music_intensity(0.0)
+	if Settings.has_arg("restart-after") or Settings.has_arg("busy"):
+		_built_check()
 	if Settings.has_arg("test"):               # tests/<name>.gd plays the game and checks the rules
 		var n: Node = (load("res://tests/%s.gd" % Settings.arg("test").validate_filename()) as GDScript).new()
 		n.set("game", self)
@@ -134,10 +155,36 @@ func _exit_tree() -> void:
 
 
 # ================================================================= people
+## For tools/check_build.sh, which plays the built app (where a mistake that the editor only logs is a crash).
+## --restart-after=S (the host): S seconds after a friend is in, "Try again" from a click's place in the frame.
+## --busy (a friend): sends something every frame, so there's always a message on its way when that happens.
+func _built_check() -> void:
+	if Settings.has_arg("busy"):
+		_busy = true
+		return
+	if Settings.has_arg("restarted"):
+		return
+	while is_inside_tree() and _ready_peers.is_empty():
+		await get_tree().physics_frame
+	await get_tree().create_timer(float(Settings.arg("restart-after", "4"))).timeout
+	if not is_inside_tree():
+		return
+	Settings.args["restarted"] = "1"
+	await get_tree().physics_frame
+	print("CHECK the host presses Try again")
+	Net.restart({"difficulty": "normal", "seed": 11, "load": false})
+
+
+func _friend_left(id: int) -> void:
+	_ready_peers.erase(id)
+	_acts_done.erase(id)
+	_welcomed.erase(id)
+
+
 func _new_vitals() -> Dictionary:
 	return {"hp": GD.HP, "armor": 0.0, "food": 85.0, "water": 85.0, "has": false, "on": false, "dead": false,
 		"torn": 0, "pack": {"food": 0, "water": 0, "scrap": 0, "medikit": 0, "lure": 0, "turret": 0, "shock": 0, "charge": 0, "fire": 0, "mask": 0, "intel": 0,
-			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0, "fuel": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE}
+			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0, "fuel": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE, "down": 0.0}
 
 
 func _people_changed() -> void:
@@ -155,17 +202,30 @@ func _people_changed() -> void:
 		p.global_position = Vector3(-1.4 + 1.1 * (ids.find(id) % 4), 0.1, 0.8)
 		if id == mine:
 			me = p
+		_pids[id] = Net.player_pid(id)
 		if host or not vit.has(id):
 			vit[id] = _new_vitals()
-			if host and _loaded_packs.has(Net.player_name(id)):
-				_merge_vitals(vit[id], _loaded_packs[Net.player_name(id)])
+		var back := false
+		if host and _gone.has(_pids[id]):                 # their Wi-Fi dropped and they're back
+			_merge_vitals(vit[id], _gone[_pids[id]])
+			_gone.erase(_pids[id])
+			back = true
+		elif host and _loaded_packs.has(_pids[id]):
+			_merge_vitals(vit[id], _loaded_packs[_pids[id]])
+		elif host and _loaded_packs.has(Net.player_name(id)):      # (saves from before 0.4.1 went by name)
+			_merge_vitals(vit[id], _loaded_packs[Net.player_name(id)])
+		if host and not back and people_nodes.size() > 1 and vit[id]["has"] == false:
+			st["masks"] += 1                 # a mask on the hooks for everybody who turns up
 		if host and id != mine:
-			tell("msg", ["%s is in the bunker" % Net.player_name(id), ""])
+			tell("msg", ["%s is back, with everything they had" % Net.player_name(id) if back else "%s is in the bunker" % Net.player_name(id), "good" if back else ""])
 	for id: int in people_nodes.keys():
 		if not ids.has(id):
 			(people_nodes[id] as Node).queue_free()
 			people_nodes.erase(id)
+			if host and vit.has(id) and _pids.has(id):
+				_gone[_pids[id]] = vit[id].duplicate(true)
 			vit.erase(id)
+			_pids.erase(id)
 
 
 ## Everybody who's alive.
@@ -206,6 +266,11 @@ func _process(delta: float) -> void:
 		_host_tick(delta)
 	for uid: int in foes:
 		(foes[uid] as Foe).show_me(delta)
+	if not host:
+		for id: int in fires.keys():
+			fires[id]["t"] -= delta
+			if fires[id]["t"] <= 0.0:
+				fires.erase(id)
 	_show_cars(delta)
 	_show_world(delta)
 	_show_traps(delta)
@@ -350,7 +415,7 @@ func _show_world(delta: float) -> void:
 		world.cave.open_lab()
 	density = world.show_time(st["hour"], vision, sees, edge, delta, st["fog"] if me and me.inside() else 0.0)
 	b.show_state({"door_open": st["door_open"], "door_hp": st["door_hp"], "broken": st["broken"], "shut": st["shut"], "fog": st["fog"], "food": st["food"],
-		"water": st["water"], "masks": st["masks"], "medikits": st["medikits"], "intel": st["intel"] * 9 / maxi(1, intel_goal(3)), "flamer": st["flamer"], "night": 1.0 - World.daylight(st["hour"]),
+		"water": st["water"], "masks": st["masks"], "medikits": st["medikits"], "intel": st["intel"] * 9 / maxi(1, intel_goal(3)), "flamer": st["flamer"], "plasma": st["plasma"], "night": 1.0 - World.daylight(st["hour"]),
 		"density": density, "warn": st["door_t"] > 5.0}, delta)
 	world.cave.show_state(density, delta)
 	_show_bodies()
@@ -415,7 +480,23 @@ func _ambience(delta: float) -> void:
 	if _howl_t <= 0.0:
 		_howl_t = randf_range(14.0, 30.0) if is_night() else randf_range(35.0, 80.0)
 		var a := randf() * TAU
-		Sfx.play3d("howl", at + Vector3(cos(a), 0, sin(a)) * randf_range(60.0, 130.0), 0.0, randf_range(0.75, 1.15))
+		var what := "howl"
+		if is_night() and randf() < 0.45:
+			what = "shriek" if randf() < 0.5 else "wail"
+		elif not is_night() and randf() < 0.3:
+			what = "wail"
+		Sfx.play3d(what, at + Vector3(cos(a), 0, sin(a)) * randf_range(60.0, 130.0), 0.0, randf_range(0.75, 1.15))
+	# night falls: they all scream, one after another, from every side
+	if is_night() != _heard_night:
+		_heard_night = is_night()
+		_chorus = 7 if _heard_night and _time > 3.0 else 0
+		_chorus_t = 1.5
+	_chorus_t -= delta
+	if _chorus > 0 and _chorus_t <= 0.0:
+		_chorus -= 1
+		_chorus_t = randf_range(0.35, 1.1)
+		var ca := randf() * TAU
+		Sfx.play3d("shriek" if _chorus % 3 != 0 else "howl", at + Vector3(cos(ca), 0, sin(ca)) * randf_range(45.0, 110.0), 2.0, randf_range(0.7, 1.3))
 	for id: int in fires:
 		Sfx.loop3d("fire%d" % id, "fire", fires[id]["pos"])
 	_scare_t -= delta
@@ -430,7 +511,15 @@ func _scare(at: Vector3, ins: bool) -> void:
 	if not ins or not is_night():
 		Sfx.play3d("whisper", behind, 0.0, randf_range(0.8, 1.1))
 		return
-	match randi() % 4:
+	match randi() % 6:
+		4:
+			# something at the window, listening
+			var side := Vector3(-3.0 if randf() < 0.5 else 3.0, 1.5, 4.2)
+			Sfx.play3d("chitter", side, 2.0, randf_range(0.8, 1.2))
+			Sfx.play3d("claw", side, -4.0, randf_range(0.9, 1.3))
+		5:
+			# claws down the outside of the door, slowly
+			Sfx.play3d("claw", Bunker.DOOR_POS, 0.0, randf_range(0.6, 0.8))
 		0:
 			world.bunker.blackout = randf_range(1.2, 2.6)
 			Sfx.play3d("bang", at + Vector3(0, 3, 0), -6.0, 0.6)
@@ -483,6 +572,7 @@ func _morning() -> void:
 	_intel_tonight = 0
 	st["pump"] = 4
 	st["intel"] += 1
+	tell("msg", ["New stashes out there: other survivors hide what they can't carry.", ""])
 	tell("msg", ["You watched where they came from: +1 intel", ""])
 	var keep := GD.day_monsters(st["day"])
 	var n := 0
@@ -559,6 +649,8 @@ func in_fog(p: Player) -> bool:
 
 func _vitals(id: int, delta: float) -> void:
 	var v: Dictionary = vit[id]
+	if v["dead"]:
+		v["down"] += delta
 	if v["dead"] or not people_nodes.has(id):
 		return
 	var p: Player = people_nodes[id]
@@ -614,10 +706,10 @@ func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0) -
 		var c: Car = cars[who.riding]
 		var bullet := by == "a raider"
 		if not c.seat_open(who.seat):            # it hits the metal
-			hurt_car(c.id, dmg * (0.5 if bullet else 1.5))
+			hurt_car(c.id, dmg * (5.0 if by == "the Mother" else (0.5 if bullet else 1.5)))
 			sound("impact_metal" if bullet else "bang", c.global_position + Vector3.UP, 0.0, 1.3)
 			return
-		if c.kind in ["car", "humvee", "truck"] and randf() < 0.6:
+		if c.kind in ["car", "humvee", "truck"] and not c.wrecked() and randf() < 0.6:
 			hurt_car(c.id, dmg)
 			sound("bang", c.global_position + Vector3.UP, -3.0, 1.4)
 			return
@@ -644,6 +736,11 @@ func _die(id: int, why: String) -> void:
 	var v: Dictionary = vit[id]
 	v["hp"] = 0.0
 	v["dead"] = true
+	v["down"] = 0.0
+	var c := car_of(id)                  # they fall out of whatever they were riding in
+	if c != 0:
+		var seats: Array = st["cars"][c]["seats"]
+		seats[seats.find(id)] = 0
 	tell("msg", ["%s is down! (%s)" % [Net.player_name(id), why], "bad"])
 	sound("scream" if int(v["torn"]) > 0 else "hurt", people_nodes[id].global_position + Vector3.UP, 3.0, randf_range(0.85, 1.1))
 
@@ -830,7 +927,7 @@ func start_raid(n: int) -> void:
 	_raid_told = false
 	for i in n:
 		spawn_foe("raider", Vector3(_raid_dir * (70.0 + 2.5 * i), 0.1, World.ROAD_Z + (i % 2) * 2.0 - 1.0))
-	tell("msg", ["RAIDERS on the road! They want your food and water.", "bad"])
+	tell("msg", ["RAIDERS on the road! Cutter's gang wants your food and water.", "bad"])
 	tell("sound2", ["alarm", 0.0])
 
 
@@ -892,6 +989,7 @@ func _visitors() -> void:
 func send_trader(fake: bool) -> Trader:
 	var t := spawn_foe("trader", Vector3(-66.0, 0.1, World.ROAD_Z)) as Trader
 	t.fake = fake
+	t.flags = 64 if fake else 0          # (before anybody draws them: a fake never has a lantern)
 	return t
 
 
@@ -910,6 +1008,10 @@ func trader_turns(t: Trader) -> void:
 
 
 func trader_killed(t: Trader, by: int) -> void:
+	if t.fake:
+		drop_bag(t.global_position, {"mil": randi_range(3, 9), "scrap": 3, "intel": 1})
+		tell("msg", ["That was no trader. Good shot.", "good"])
+		return
 	drop_bag(t.global_position, {"mil": randi_range(8, 16), "food": 2, "water": 2, "medikit": 1, "flare": 3})
 	if by > 0:
 		st["no_trader"] = st["day"] + 5
@@ -955,6 +1057,7 @@ func _listen(id: int) -> void:
 	if says.is_empty():
 		says.append(["...anyone still out there... stay indoors tonight...", "...they come from the north-west. All of them. Don't go up there...", "...if you can hear this, you're not the last...", "...the fog was thicker today. It's growing...", "...the army left a Humvee at their checkpoint, east then north. It only needs scrap...",
 			"...they had a big armoured truck at the depot in the far north-east. They called it the Ark...", "...the golf club's carts still run. Quiet as anything. Those things don't even look up..."][randi() % 7])
+	says.append("...this is Maggie at the Radio Mast. Stay alive, valley...")
 	tell("story", [says])
 
 
@@ -995,7 +1098,8 @@ func drop_bag(at: Vector3, has: Dictionary) -> void:
 
 static func list_items(d: Dictionary) -> String:
 	var names := {"food": "food", "water": "water", "scrap": "scrap", "medikit": "medikit", "mask": "gas mask", "intel": "INTEL", "mil": "army rounds", "flare": "flares", "filter": "filter", "fire": "Fire Bomb", "fuel": "can of fuel",
-		"mine": "Land Mine", "sensor": "Motion Sensor"}
+		"mine": "Land Mine", "sensor": "Motion Sensor",
+		"lure": "Noise Maker", "turret": "Scare Gun", "shock": "Shock Plate", "charge": "Blast Charge", "lamp": "Lamp"}
 	var parts: PackedStringArray = []
 	for k: String in names:
 		if int(d.get(k, 0)) > 0:
@@ -1293,6 +1397,7 @@ func win() -> void:
 		vit[id]["torn"] = 0
 		vit[id]["hp"] = GD.HP
 	Profile.clear_save()
+	_win_stats = {"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}
 	tell("win", [{"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}])
 
 
@@ -1361,13 +1466,53 @@ func do(kind: String, arg: Variant = null) -> void:
 	if host:
 		_act(multiplayer.get_unique_id(), kind, arg)
 	else:
-		_c_do.rpc_id(1, kind, arg)
+		_act_seq += 1
+		_acts.append([_act_seq, kind, arg])
+		if _acts.size() > 40:
+			_acts.pop_front()
+		_send_acts()
+
+
+## A friend's button presses go to the host numbered, again and again (10 times a second) until the host says it has
+## them. Nothing waits for a lost message to be noticed and sent again: on bad Wi-Fi that could take seconds.
+func _send_acts() -> void:
+	if not _acts.is_empty():
+		_c_acts.rpc_id(1, int(Net.cfg.get("run", 0)), _acts.slice(0, 10))
+
+
+@rpc("any_peer", "call_remote", "unreliable", 6)
+func _c_acts(run: int, list: Array) -> void:
+	if not is_inside_tree() or not host or run != int(Net.cfg.get("run", 0)) or list.size() > 10:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if not vit.has(id):
+		return
+	var done: int = _acts_done.get(id, 0)
+	for e: Variant in list:
+		if typeof(e) != TYPE_ARRAY or e.size() != 3 or typeof(e[0]) != TYPE_INT or typeof(e[1]) != TYPE_STRING:
+			return
+		if e[0] > done and e[0] <= done + 64 and (e[1] as String).length() < 24:        # each one once, in order
+			done = e[0]
+			_acts_done[id] = done
+			_act(id, e[1], e[2])
+			_send_t = minf(_send_t, 0.0)         # tell everybody what it did now, not at the next round
+	_s_acts.rpc_id(id, done)
+
+
+@rpc("authority", "call_remote", "unreliable", 6)
+func _s_acts(done: int) -> void:
+	if is_inside_tree():
+		while not _acts.is_empty() and _acts[0][0] <= done:
+			_acts.pop_front()
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_do(kind: String, arg: Variant) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	if host and kind.length() < 24:
 		_act(multiplayer.get_remote_sender_id(), kind, arg)
+		_send_t = minf(_send_t, 0.0)         # tell everybody what it did now, not at the next round
 
 
 func _near(p: Player, at: Vector3, r := 4.2) -> bool:
@@ -1380,6 +1525,24 @@ func _act(id: int, kind: String, arg: Variant) -> void:
 	var v: Dictionary = vit[id]
 	var p: Player = people_nodes[id]
 	var pack: Dictionary = v["pack"]
+	if kind == "crawl":
+		# down, with friends in the game but nobody coming: back to the bunker, and your pack stays where you fell
+		if v["dead"] and vit.size() > 1 and v["down"] >= GD.CRAWL:
+			var left := {}
+			for k: String in pack:
+				if pack[k] > 0 and k != "mask":
+					left[k] = pack[k]
+					pack[k] = 0
+			if not left.is_empty():
+				drop_bag(p.global_position, left)
+			v["dead"] = false
+			v["torn"] = 0
+			v["hp"] = 30.0
+			v["food"] = maxf(v["food"], 25.0)
+			v["water"] = maxf(v["water"], 25.0)
+			tell("wake", [], id)
+			tell("msg", ["%s crawled back to the bunker (their pack is where they fell)" % Net.player_name(id), "warn"])
+		return
 	if kind == "selfrevive":
 		if v["dead"] and vit.size() == 1 and pack["medikit"] > 0:
 			pack["medikit"] -= 1
@@ -1586,6 +1749,12 @@ func _act(id: int, kind: String, arg: Variant) -> void:
 				for s in range(before, intel_step()):
 					tell("msg", [GD.INTEL_SAYS[s][0], "big"])
 					tell("msg", [GD.INTEL_SAYS[s][1], "good"])
+		"hail":
+			# E at somebody waiting by the window. A real trader trades. A fake one was waiting for exactly this.
+			if typeof(arg) == TYPE_INT and foes.has(arg) and foes[arg] is Trader and (foes[arg] as Trader).fake and (foes[arg] as Trader).mode == Trader.WAIT:
+				tell("msg", ["IT'S A TRAP!", "bad"])
+				hurt_person(p, 30.0, (foes[arg] as Foe).global_position, "a raider")
+				trader_turns(foes[arg])
 		"radio":
 			if p.inside():
 				_listen(id)
@@ -1706,9 +1875,13 @@ func _search(id: int, v: Dictionary, i: int) -> void:
 	if not (c["fixed"] as Dictionary).is_empty():
 		got = (c["fixed"] as Dictionary).duplicate()
 	else:
-		for e: Array in GD.LOOT[c["kind"]]:
-			if randf() < float(e[1]):
-				got[e[0]] = int(got.get(e[0], 0)) + randi_range(e[2], e[3])
+		for again in (2 if c["far"] else 1):
+			for e: Array in GD.LOOT[c["kind"]]:
+				if randf() < float(e[1]):
+					got[e[0]] = int(got.get(e[0], 0)) + randi_range(e[2], e[3])
+	if c["paper"] and not st["papers"].has(i):       # somebody's notes, left where they hid
+		st["papers"][i] = true
+		got["intel"] = 1
 	sound("rummage", c["pos"])
 	empty[i] = true
 	_lists_dirty = true
@@ -1760,6 +1933,11 @@ func _make(id: int, v: Dictionary, what: String) -> void:
 		if v["pack"][what] >= GD.PACK[what]:
 			tell("no", ["You can't carry any more"], id)
 			return
+	elif what == "plasma" and not st["plasma"]:
+		cost = GD.PLASMA_COST
+		if intel_step() < 2:
+			tell("no", ["You need more intel first"], id)
+			return
 	elif what == "flamer" and not st["flamer"]:
 		cost = GD.FLAMER_COST
 		if intel_step() < 1:
@@ -1777,6 +1955,9 @@ func _make(id: int, v: Dictionary, what: String) -> void:
 	if what == "vision":
 		st["vision"] += 1
 		tell("msg", [GD.VISION[st["vision"]]["name"] + " fitted", "good"])
+	elif what == "plasma":
+		st["plasma"] = true
+		tell("msg", ["The Plasma Rifle's on the gun wall", "good"])
 	elif what == "flamer":
 		st["flamer"] = true
 		tell("msg", ["The Flamethrower's on the gun wall", "good"])
@@ -1902,16 +2083,32 @@ func _vehicle_shot(id: int, p: Player, arg: Variant) -> void:
 		for u: Variant in arg[2]:
 			if typeof(u) == TYPE_INT and foes.has(u):
 				(foes[u] as Foe).take_hit(g["dmg"], 8.0, p.global_position, id, 2 if randf() < 0.4 else 0)
-	for uid: int in foes:
-		var m: Foe = foes[uid]
-		if m is Monster and m.mode == Monster.CALM and not m.leaving and not m.cave and m.global_position.distance_to(p.global_position) < 45.0:
-			m.goal = wander_point(p.global_position, 5.0)
-			m.rest = 0.0
+	_loud(p.global_position)
 	for peer: int in _ready_peers:
 		if peer != id:
-			_ev.rpc_id(peer, "vshot", [c, arg[3]])
+			_fx.rpc_id(peer, "vshot", [c, arg[3]])
 	if id != multiplayer.get_unique_id():
 		_ev("vshot", [c, arg[3]])
+
+
+## A loud shot. Calm monsters a way off come over for a look; close by, their eyes go orange, and the third shot
+## in a row makes them attack. (Silencers, the crossbow, the knife and the Flamethrower don't do this.)
+func _loud(from: Vector3) -> void:
+	for uid: int in foes:
+		var m: Foe = foes[uid]
+		if not (m is Monster) or m.cave or m.leaving or not m.mode in [Monster.CALM, Monster.WARN]:
+			continue
+		var dist := m.global_position.distance_to(from)
+		if dist < GD.ANNOY:
+			if m.mode == Monster.CALM:
+				m.mode = Monster.WARN
+				m.warn_t = 0.0
+				sound("growl", m.eye_pos(), 4.0, 1.0)
+			m.warn_t += 0.6
+			m.heard = 3.0
+		elif dist < GD.LOUD and m.mode == Monster.CALM:
+			m.goal = wander_point(from, 5.0)
+			m.rest = 0.0
 
 
 ## The gun as it is now, with what's been fitted.
@@ -1978,7 +2175,7 @@ func _shot(id: int, p: Player, arg: Variant) -> void:
 			or typeof(arg[2]) != TYPE_VECTOR3 or typeof(arg[3]) != TYPE_ARRAY:
 		return
 	var g: Dictionary = gun_stats(arg[0])
-	if arg[0] == "flamer" and not st["flamer"]:
+	if GD.BUILT.has(arg[0]) and not st[arg[0]]:
 		return
 	var from: Vector3 = arg[1]
 	var dir: Vector3 = arg[2]
@@ -1993,7 +2190,7 @@ func _shot(id: int, p: Player, arg: Variant) -> void:
 	dir = dir.normalized()
 	hush = g.get("quiet", false)
 	var strong := 1.0
-	if arg[4] == true and vit[id]["pack"]["mil"] > 0 and not arg[0] in ["crossbow", "flamer"]:
+	if arg[4] == true and vit[id]["pack"]["mil"] > 0 and not arg[0] in ["crossbow", "flamer", "plasma"]:
 		vit[id]["pack"]["mil"] -= 1
 		strong = GD.MIL_DMG
 	for h: Variant in arg[3]:
@@ -2009,7 +2206,7 @@ func _shot(id: int, p: Player, arg: Variant) -> void:
 		elif arg[0] == "flamer":
 			f.take_hit(dmg * (5.0 if f is Egg else 1.0), dmg * 1.3, from, id)
 		else:
-			f.take_hit(dmg, dmg * 0.1, from, id)
+			f.take_hit(dmg, dmg * 0.1, from, id, 3 if arg[0] == "plasma" else 0)         # (plasma leaves nothing)
 	# a bullet going past a calm monster makes it angry too
 	for uid: int in foes:
 		var m: Foe = foes[uid]
@@ -2018,25 +2215,29 @@ func _shot(id: int, p: Player, arg: Variant) -> void:
 			var along := clampf(c.dot(dir), 0.0, minf(float(g["range"]), 70.0))
 			if (c - dir * along).length() < GD.SHOT_NOTICE and along > 1.0:
 				m.provoke(from)
-			elif not hush and m.mode == Monster.CALM and not m.leaving and m.global_position.distance_to(from) < GD.LOUD:
-				m.goal = wander_point(from, 5.0)          # it heard that: it comes to look (still calm)
-				m.rest = 0.0
+	if not hush:
+		_loud(from)
 	hush = false
 	for peer: int in _ready_peers:
 		if peer != id:
-			_ev.rpc_id(peer, "shot", [id, from + dir * 30.0, arg[0]])
+			_fx.rpc_id(peer, "shot", [id, from + dir * 30.0, arg[0]])
 	if id != multiplayer.get_unique_id():
 		_ev("shot", [id, from + dir * 30.0, arg[0]])
 
 
 # ================================================================= telling everybody
 ## An event for everybody (or just one person): shown the same way on the host and on every friend's screen.
+const SOFT := ["snd", "blood", "shot", "fshot", "tshot", "vshot", "zap"]
+
 func tell(what: String, args: Array = [], who := 0) -> void:
 	if who == 0 or who == multiplayer.get_unique_id():
 		_ev(what, args)
 	for id: int in _ready_peers:
 		if who == 0 or who == id:
-			_ev.rpc_id(id, what, args)
+			if what in SOFT:
+				_fx.rpc_id(id, what, args)
+			else:
+				_ev.rpc_id(id, what, args)
 
 
 func sound(n: String, at: Vector3, db := 0.0, pitch := 1.0) -> void:
@@ -2045,6 +2246,8 @@ func sound(n: String, at: Vector3, db := 0.0, pitch := 1.0) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _ev(what: String, a: Array) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	match what:
 		"snd": Sfx.play3d(a[0], a[1], a[2], a[3])
 		"sound2": Sfx.play2d(a[0], a[1])
@@ -2136,6 +2339,18 @@ func _net_send(delta: float) -> void:
 	_move_t -= delta
 	_send_t -= delta
 	if not host:
+		_hello_t -= delta
+		if not _got_state and _hello_t <= 0.0:
+			_hello_t = 0.5
+			_c_hello.rpc_id(1)
+		if _busy and me:
+			_c_move.rpc_id(1, me.to_net())
+			_c_do.rpc_id(1, "busy", null)
+			do("busy")
+		_acts_t -= delta
+		if _acts_t <= 0.0:
+			_acts_t = 0.1
+			_send_acts()
 		if _move_t <= 0.0 and me:
 			_move_t = 0.05
 			_c_move.rpc_id(1, me.to_net())
@@ -2160,8 +2375,10 @@ func _net_send(delta: float) -> void:
 			_s_moves.rpc_id(id, a, f, c)
 	if _send_t <= 0.0:
 		_send_t = 0.16
-		for id: int in _ready_peers:
-			_s_state.rpc_id(id, st, vit)
+		if not _ready_peers.is_empty():
+			var d := _changes()
+			for id: int in _ready_peers:
+				_s_delta.rpc_id(id, d)
 	if _lists_dirty:
 		_lists_dirty = false
 		_show_lists()
@@ -2171,17 +2388,18 @@ func _net_send(delta: float) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_ready() -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	if not host:
 		return
-	var id := multiplayer.get_remote_sender_id()
-	_ready_peers[id] = true
-	_s_lists.rpc_id(id, _lists())
-	_s_state.rpc_id(id, st, vit)
-	tell("msg", ["DAY %d" % st["day"] if not is_night() else "NIGHT %d" % st["day"], "big"], id)
+	if not _ready_peers.has(multiplayer.get_remote_sender_id()):
+		_welcome(multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _c_move(a: PackedFloat32Array) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	var id := multiplayer.get_remote_sender_id()
 	if host and people_nodes.has(id) and a.size() == Player.NET_SIZE:
 		for v in a:
@@ -2192,6 +2410,8 @@ func _c_move(a: PackedFloat32Array) -> void:
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 2)
 func _c_drive(a: PackedFloat32Array) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	if not host or a.size() != 7:
 		return
 	for v in a:
@@ -2204,6 +2424,8 @@ func _c_drive(a: PackedFloat32Array) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _s_moves(a: PackedFloat32Array, f: PackedFloat32Array, c: PackedFloat32Array) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	for i in range(0, c.size() - 6, 7):
 		var id := int(c[i])
 		if cars.has(id) and not (cars[id] as Car).mine():
@@ -2226,11 +2448,138 @@ func _s_moves(a: PackedFloat32Array, f: PackedFloat32Array, c: PackedFloat32Arra
 			remove_foe(foes[uid])
 
 
-@rpc("authority", "call_remote", "unreliable_ordered", 1)
+## Everything, once: when a friend arrives (and again if they say they never got it).
+@rpc("authority", "call_remote", "reliable", 3)
 func _s_state(s: Dictionary, v: Dictionary) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	st = s
 	for id: int in v:
 		vit[id] = v[id]
+	_got_state = true
+
+
+## After that, what changed, 6 times a second. Sent the quick way (nothing waits for a lost message to be sent again:
+## on bad Wi-Fi that froze the clock for up to 3 seconds), so every change goes out three times, and everything else
+## takes its turn a bit at a time: a friend who missed something is right again within a couple of seconds.
+## {"s": {key: value}, "c": {car: {key: value}}, "v": {player: {key: value}}}
+@rpc("authority", "call_remote", "unreliable_ordered", 3)
+func _s_delta(d: Dictionary) -> void:
+	if not is_inside_tree() or not _got_state:
+		return
+	var s: Dictionary = d.get("s", {})
+	for k: String in s:
+		st[k] = s[k]
+	var c: Dictionary = d.get("c", {})
+	for id: int in c:
+		if not st["cars"].has(id):
+			st["cars"][id] = {}
+		(st["cars"][id] as Dictionary).merge(c[id], true)
+	var v: Dictionary = d.get("v", {})
+	for id: int in v:
+		if people_nodes.has(id):
+			if not vit.has(id):
+				vit[id] = _new_vitals()
+			(vit[id] as Dictionary).merge(v[id], true)
+
+
+static func _same(x: Variant, y: Variant) -> bool:
+	return typeof(x) == typeof(y) and x == y
+
+
+static func _copy(x: Variant) -> Variant:
+	return x.duplicate(true) if x is Dictionary or x is Array else x
+
+
+const DELTA_BYTES := 1000          # a message stays in one packet (bigger ones get lost more often)
+const DELTA_TURN := 320            # of which this much is for things taking their turn
+
+## This round's message for the friends.
+func _changes() -> Dictionary:
+	var all: Array = []               # [part, id, key, value] for everything there is (people first: that's what you feel)
+	for id: int in vit:
+		for k: String in vit[id]:
+			all.append(["v", id, k, vit[id][k]])
+	for k: String in st:
+		if k != "cars":
+			all.append(["s", 0, k, st[k]])
+	for id: int in st["cars"]:
+		for k: String in st["cars"][id]:
+			all.append(["c", id, k, st["cars"][id][k]])
+	var first := _told.is_empty()     # (the first friend has just been sent everything: nothing to catch up on)
+	var d := {}
+	var room := DELTA_BYTES
+	var sent := {}
+	for e: Array in all:
+		var path := "%s/%d/%s" % [e[0], e[1], e[2]]
+		if not (_told.has(path) and _same(_told[path], e[3])):
+			_told[path] = _copy(e[3])
+			_resend[path] = 0 if first else 3
+		if int(_resend.get(path, 0)) > 0 and (room > 0 or d.is_empty()):
+			_resend[path] -= 1
+			room -= _put(d, e)
+			sent[path] = true
+	var turn := mini(room, DELTA_TURN)
+	for i in all.size():
+		if turn <= 0:
+			break
+		_turn = (_turn + 1) % all.size()
+		var e: Array = all[_turn]
+		if not sent.has("%s/%d/%s" % [e[0], e[1], e[2]]):
+			turn -= _put(d, e)
+	return d
+
+
+## Adds one value to the message; returns about how many bytes that was.
+static func _put(d: Dictionary, e: Array) -> int:
+	if e[0] == "s":
+		if not d.has("s"):
+			d["s"] = {}
+		d["s"][e[2]] = e[3]
+	else:
+		if not d.has(e[0]):
+			d[e[0]] = {}
+		if not d[e[0]].has(e[1]):
+			d[e[0]][e[1]] = {}
+		d[e[0]][e[1]][e[2]] = e[3]
+	return 16 + (e[2] as String).length() + (var_to_bytes(e[3]).size() if e[3] is Dictionary or e[3] is Array or e[3] is String else 12)
+
+
+## Things that only make a noise or a flash: sent the quick way, and it doesn't matter if one goes missing.
+@rpc("authority", "call_remote", "unreliable", 4)
+func _fx(what: String, a: Array) -> void:
+	if is_inside_tree():
+		_ev(what, a)
+
+
+## "I'm here and I've heard nothing yet", every half second until the first news arrives (a single "ready" that got
+## lost on the way used to leave a friend looking at a frozen world for seconds).
+@rpc("any_peer", "call_remote", "unreliable", 5)
+func _c_hello() -> void:
+	if not is_inside_tree() or not host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if not _ready_peers.has(id) or _time - float(_welcomed.get(id, 0.0)) > 2.5:
+		_welcome(id)
+
+
+func _welcome(id: int) -> void:
+	if not people_nodes.has(id):
+		return
+	var first := not _ready_peers.has(id)
+	_ready_peers[id] = true
+	_welcomed[id] = _time
+	_s_lists.rpc_id(id, _lists())
+	_s_state.rpc_id(id, st, vit)
+	if not first:
+		return
+	tell("msg", ["DAY %d" % st["day"] if not is_night() else "NIGHT %d" % st["day"], "big"], id)
+	if st["over"]:                       # they've arrived after the end
+		tell("over", [st["day"] - 1], id)
+	elif st["won"]:
+		tell("win", [_win_stats], id)
+	elif int(st["day"]) == 1 and not Net.cfg["load"]:
+		tell("story", [Story.NOTICE], id)
 
 
 func _lists() -> Dictionary:
@@ -2246,6 +2595,8 @@ func _lists() -> Dictionary:
 
 @rpc("authority", "call_remote", "reliable")
 func _s_lists(d: Dictionary) -> void:
+	if not is_inside_tree():          # (a message for a game that's just been left: see Net.go_to)
+		return
 	var have := {}
 	for e: Array in d["traps"]:
 		have[e[0]] = true
@@ -2297,7 +2648,10 @@ func _show_lists() -> void:
 func _save() -> void:
 	var packs := {}
 	for id: int in vit:
-		packs[Net.player_name(id)] = vit[id].duplicate(true)
+		packs[_pids.get(id, Net.player_name(id))] = vit[id].duplicate(true)
+	for who: String in _gone:                # somebody who dropped out still has their things next time
+		if not packs.has(who):
+			packs[who] = _gone[who].duplicate(true)
 	var t: Array = []
 	for id: int in traps:
 		t.append([traps[id]["kind"], traps[id]["pos"], traps[id]["yaw"], traps[id]["hp"], traps[id]["ammo"]])

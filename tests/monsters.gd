@@ -59,4 +59,4 @@ func run() -> void:
 	m = one("crawler", Vector3(0, 0, -34))
 	m.take_hit(500.0, 0.0, Vector3.ZERO, 1)
 	await wait(2.2)
-	check("enough bullets and it melts into the fog", game.foes.is_empty())
+	check("enough bullets and it drops dead, and the body stays", game.foes.is_empty() and game.gore._beasts.size() == 1, game.gore._beasts.size())

@@ -154,10 +154,10 @@ func _ground_floor() -> void:
 	var k := kit
 	# the gun wall
 	k.mat(Color(0.3, 0.22, 0.13), "planks", 0.85, 0.0, 0.0)
-	k.look(Vector3(-HX + 0.04, 1.65, 1.1), Vector3(0.06, 1.6, 4.6))
+	k.look(Vector3(-HX + 0.04, 1.65, 0.95), Vector3(0.06, 1.6, 4.9))
 	for i in GD.GUN_ORDER.size():
 		var id: String = GD.GUN_ORDER[i]
-		var z := 2.95 - i * 0.92 if i < 5 else 2.7 - (i - 5) * 1.1
+		var z := 2.95 - i * 0.92 if i < 5 else 2.95 - (i - 5) * 0.98
 		var y := 2.02 if i < 5 else 1.38
 		var m := gun_mesh(GD.GUNS[id]["model"])
 		m.name = "Wall_" + id
@@ -506,7 +506,7 @@ static func gun_mesh(model: String, fitted: Array = []) -> Node3D:
 	var n := Node3D.new()
 	var mb := Kit.MM.MB.new()
 	var muzzle := Vector3(0, 0.05, -0.6)
-	if model in ["shotgun", "pistol", "revolver", "crossbow", "flamer"]:
+	if model in ["shotgun", "pistol", "revolver", "crossbow", "flamer", "plasma"]:
 		muzzle = (Props as GDScript).call(model, mb)
 	else:
 		muzzle = Soldier.weapon(mb, model)[0]
@@ -540,7 +540,8 @@ func show_state(st: Dictionary, delta: float) -> void:
 		(s[0] as Node3D).position.y = lerpf(WIN_Y.y + 0.5, (WIN_Y.x + WIN_Y.y) * 0.5, s[2])
 		(s[1] as CollisionShape3D).set_deferred("disabled", s[2] < 0.6)
 	blackout -= delta
-	(walls["flamer"] as Node3D).visible = st.get("flamer", false)
+	for id: String in GD.BUILT:
+		(walls[id] as Node3D).visible = st.get(id, false)
 	for i in intel_shown.size():
 		(intel_shown[i] as Node3D).visible = i < int(st["intel"])
 	var fog: float = st["fog"]

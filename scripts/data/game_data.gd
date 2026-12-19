@@ -1,8 +1,8 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.4.0"
-const NET_VERSION := "fog-4"
+const GAME_VERSION := "0.5.0"
+const NET_VERSION := "fog-6"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 
@@ -20,7 +20,8 @@ const FOG_CLEAR := 20.0           # seconds for the air cleaner to clear it
 const FOG_HURTS := 0.2            # how much fog in the bunker before it hurts
 const FOG_DAMAGE := 4.0           # health a second without a mask
 const DOOR_HP := 100.0
-const DOOR_FIX := 12.0            # door health a second while somebody holds E
+const DOOR_FIX := 2.6             # door health a second while somebody holds E: one pair of hands keeps up with about
+                                  # four monsters; more than that and somebody has to thin them out
 const HALF := 262.0               # half the width of the world
 const EDGE := 246.0               # the fog is too thick beyond this
 
@@ -52,8 +53,13 @@ const GUNS := {
 	"revolver": {"name": "Revolver", "model": "revolver", "rpm": 130.0, "mag": 6, "reserve": 48, "dmg": 78.0, "spread": 0.6, "range": 80.0, "kick": 3.2, "reload": 2.6, "auto": false, "zoom": 1.4, "sound": "revolver", "pellets": 1},
 	"crossbow": {"name": "Crossbow", "model": "crossbow", "rpm": 60.0, "mag": 1, "reserve": 24, "dmg": 120.0, "spread": 0.3, "range": 90.0, "kick": 0.8, "reload": 1.7, "auto": false, "zoom": 1.8, "sound": "bow", "pellets": 1, "quiet": true},
 	"flamer": {"name": "Flamethrower", "model": "flamer", "rpm": 600.0, "mag": 120, "reserve": 240, "dmg": 9.0, "spread": 4.0, "range": 9.5, "kick": 0.05, "reload": 3.2, "auto": true, "zoom": 1.0, "sound": "", "pellets": 1, "quiet": true},
+	"plasma": {"name": "Plasma Rifle", "model": "plasma", "rpm": 170.0, "mag": 10, "reserve": 50, "dmg": 115.0, "spread": 0.25, "range": 110.0, "kick": 1.3, "reload": 3.1, "auto": false, "zoom": 1.6, "sound": "plasma", "pellets": 1},
 }
-const GUN_ORDER := ["rifle", "smg", "shotgun", "sniper", "lmg", "pistol", "revolver", "crossbow", "flamer"]
+const GUN_ORDER := ["rifle", "smg", "shotgun", "sniper", "lmg", "pistol", "revolver", "crossbow", "flamer", "plasma"]
+const BUILT := {"flamer": "Flamethrower", "plasma": "Plasma Rifle"}        # guns you make at the workbench first
+const ANNOY := 18.0               # a loud shot this close to a calm monster and its eyes go orange; keep on and it attacks
+const CRAWL := 45.0               # seconds down (with friends in the game) before you can crawl back to the bunker
+const FAR := 105.0                # places further than this from the bunker have twice the loot, and a piece of intel
 const LOUD := 34.0                # calm monsters this close come to see what the shooting is about (not if it's quiet)
 const KNIFE := {"dmg": 60.0, "sneak": 420.0, "reach": 2.6}
 
@@ -67,6 +73,7 @@ const MODS := {
 	"infrared": {"name": "Infrared sight", "cost": 10, "fits": ["rifle", "sniper", "lmg", "crossbow"], "info": "Aim, and warm bodies glow through the fog. Works anywhere."},
 }
 const MOD_ORDER := ["silencer", "scope", "mag", "laser", "barrel", "infrared"]
+const PLASMA_COST := 30            # scrap, and intel step 2: it's built from Station 9's own drawings
 const FLAMER_COST := 14
 ## Army rounds: rare, hit twice as hard, and everybody takes them as money.
 const MIL_DMG := 2.0
@@ -200,7 +207,7 @@ const LOOT := {
 	"trunk": [["fuel", 0.5, 1, 1], ["mil", 0.25, 2, 6], ["scrap", 0.9, 2, 5], ["water", 0.4, 1, 2], ["food", 0.3, 1, 1]],
 }
 const CONTAINER_NAMES := {"fridge": "fridge", "cupboard": "cupboard", "shelf": "shelf", "crate": "crate", "toolbox": "toolbox", "medbox": "first-aid box", "locker": "locker", "trunk": "car boot"}
-const RESTOCK := 0.45             # each morning, this share of the empty ones has something in again
+const RESTOCK := 0.3              # each morning, this share of the empty ones has something in again
 
 # ---------------------------------------------------------------- difficulty
 const DIFFICULTY := {

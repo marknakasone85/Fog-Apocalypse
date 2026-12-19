@@ -6,6 +6,14 @@ func run() -> void:
 	var st: Dictionary = game.st
 	st["hour"] = 12.0
 	check("three friends are in", await until(func() -> bool: return game._ready_peers.size() == 3, 45.0) >= 0.0, game._ready_peers.size())
+	var masks: int = st["masks"]
+	for id: int in game.vit:
+		masks += 1 if game.vit[id]["has"] else 0
+	check("a gas mask for each of the four", masks == 4, masks)
+	var names := {}
+	for id: int in Net.players:
+		names[Net.player_name(id)] = true
+	check("four different names on screen", names.size() == 4, names.keys())
 	check("four people, four healths, four names", game.people_nodes.size() == 4 and game.vit.size() == 4 and Net.players.size() == 4)
 	var spots := {}
 	for id: int in game.people_nodes:

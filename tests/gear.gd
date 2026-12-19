@@ -31,6 +31,25 @@ func run() -> void:
 		check("take the %s" % GD.GUNS[g]["name"], me.gun() == g)
 	me.take_gun("flamer")
 	check("the Flamethrower has to be built first", me.gun() != "flamer")
+	st["scrap"] = 100
+	game.do("make", "plasma")
+	me.take_gun("plasma")
+	check("the Plasma Rifle needs more intel than that", not st["plasma"] and me.gun() != "plasma")
+	var had_intel: int = st["intel"]
+	st["intel"] = 9
+	game.do("make", "plasma")
+	me.take_gun("plasma")
+	check("with the lab's drawings you can build it", st["plasma"] and me.gun() == "plasma" and st["scrap"] == 100 - GD.PLASMA_COST, st["scrap"])
+	var pm: Node3D = calm_one(Vector3(0, 0, 24))
+	pm.hp = 60.0
+	put(Vector3(0, 0.05, 14))
+	look_at(pm.global_position + Vector3(0, 1.2, 0))
+	await wait(0.7)
+	await tap("fire")
+	await wait(0.3)
+	check("what it hits melts away", pm.mode == Monster.MELT and pm.end == 0 and game.gore._beasts.is_empty(), [pm.mode, pm.end])
+	clear_foes()
+	st["intel"] = had_intel
 	st["intel"] = 3
 	st["scrap"] = 200
 	put(Vector3(3.2, 0.05, -1.5))
@@ -72,6 +91,23 @@ func run() -> void:
 	await tap("fire")
 	await wait(0.3)
 	check("a loud gun brings calm ones over for a look", m.mode == Monster.CALM and m.goal.distance_to(me.global_position) < 9.0, m.goal.distance_to(me.global_position))
+	# loud and close: orange, then red
+	me.take_gun("revolver")
+	me.refill()
+	await wait(0.5)
+	m = calm_one(Vector3(0, 0, 24))
+	look_at(Vector3(30, 30, 12))
+	await wait(0.1)
+	await tap("fire")
+	await wait(0.3)
+	check("a loud shot close to a calm one: its eyes go orange", m.mode == Monster.WARN, m.mode)
+	for k in 2:
+		await wait(0.55)
+		await tap("fire")
+	await wait(0.3)
+	check("the third shot and it attacks", m.mode == Monster.HUNT, m.mode)
+	clear_foes()
+	await wait(0.6)
 	# army rounds
 	pack["mil"] = 5
 	m = calm_one(Vector3(0, 0, 24))

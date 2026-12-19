@@ -1,0 +1,40 @@
+#!/bin/zsh
+# Everything that has ever gone wrong over Wi-Fi, in about two minutes: two copies of the game on this computer.
+# Add a case here for every new Wi-Fi bug. It must end with ALL GOOD.
+cd "$(dirname "$0")/.."
+OUT="${TMPDIR:-/tmp}/fog-tests"; mkdir -p "$OUT"
+A=(--headless --max-fps 60 --path .)
+B=$((28000 + RANDOM % 800))
+pair() {   # name port host-test friend-test [link: loss jitter stall_at stall_s] [extra friend flags]
+  local n=$1 p=$2 fp=$2
+  if [[ -n "$5" ]]; then fp=$(($2 + 1000)); python3 tests/badwifi.py $fp $p $5 $6 ${7:-0} ${8:-0} 100 > "$OUT/$n.link.log" 2>&1 & fi
+  godot $A -- --host --port=$p --no-foes --test=$3 --probe --profile=test_${n}h --name=Boss --mute --exit-after=95 > "$OUT/$n.host.log" 2>&1 &
+  sleep 3
+  godot $A -- --join=127.0.0.1 --port=$fp ${=9} ${4:+--test=$4} --probe --profile=test_${n}f --name=Pal --mute --exit-after=88 > "$OUT/$n.friend.log" 2>&1 &
+}
+pair restart $B crash_host crash_friend
+pair rejoin $((B+1)) rejoin_host rejoin_friend
+wait
+pair play $((B+2)) host friend
+pair badplay $((B+3)) ride_host ride_friend 6 90
+wait
+pair ride $((B+4)) ride_host ride_friend
+pair code $((B+5)) wifi_host "" "" "" "" "" "--code=9999"
+wait
+bad=0
+say() { printf '%-58s %s\n' "$1" "$2"; [[ "$2" == ok ]] || bad=1; }
+errs() { grep -c 'SCRIPT ERROR' "$OUT/$1.host.log" "$OUT/$1.friend.log" | awk -F: '{s+=$2} END {print s}'; }
+good() { grep -q "RESULT .*: [1-9][0-9]* ok, 0 FAILED" "$OUT/$1.$2.log" && echo ok || echo FAILED; }
+both() { [[ $(good $1 host) == ok && $(good $1 friend) == ok && $(errs $1) == 0 ]] && echo ok || echo "FAILED ($(errs $1) errors)"; }
+same() { [[ -n "$(grep -h '^SUM' "$OUT/$1.host.log")" && "$(grep -h '^SUM' "$OUT/$1.host.log")" == "$(grep -h '^SUM' "$OUT/$1.friend.log")" ]] && echo ok || echo FAILED; }
+say "the host presses Try again with a busy friend connected" "$([[ $(good restart host) == ok && $(errs restart) == 0 ]] && echo ok || echo "FAILED ($(errs restart) errors)")"
+say "a friend drops out and comes back with their things" "$(both rejoin)"
+say "two players: mask, door, traps, revive, cave, ending" "$(both play)"
+say "driving together, fires, bodies, crawling back" "$(both ride)"
+say "  ... and both computers agree at the end" "$(same ride)"
+say "the same over bad Wi-Fi (6% lost, up to 90 ms late)" "$(both badplay)"
+say "  ... and both computers still agree" "$(same badplay)"
+say "a wrong join code is turned away" "$(grep -q 'NET Wrong code' "$OUT/code.friend.log" && ! grep -q 'people=2' "$OUT/code.host.log" && echo ok || echo FAILED)"
+for n in restart rejoin play ride badplay; do grep -h '^FAILED' "$OUT/$n.host.log" "$OUT/$n.friend.log" | sed "s/^/   $n: /" | head -5; done
+[[ $bad == 0 ]] && echo "ALL GOOD" || echo "DO NOT RELEASE"
+exit $bad
