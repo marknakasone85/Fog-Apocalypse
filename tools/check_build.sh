@@ -2,6 +2,7 @@
 # Plays the finished downloads for a few seconds each (no window, no sound) to make sure the game inside them works.
 # The Windows and Linux programs can't run on a Mac, but the game packed inside them can.
 OUT="${BUILD_DIR:-$(cd "$(dirname "$0")/.." && pwd)/builds}"
+OUT="${OUT:A}"      # (a short path like builds/next would be looked for in the wrong folder below)
 T="${TMPDIR:-/tmp}/fog-build"; mkdir -p "$T"
 A="--headless --fixed-fps 60"
 F=(--solo --profile=test_build --mute --probe --exit-after=12)

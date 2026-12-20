@@ -118,6 +118,11 @@ get this right")
   HOST" on screen when the Wi-Fi goes quiet; friends are told at once when the host leaves; the join code stays the
   same for an evening.
 
+## The buttons on the screen (asked, 2026-12-19: "should have option when pressing escape to have the button control on screen")
+- Esc > "What the buttons do": every button, on foot and in a vehicle (`hud.keys()`, one list for this page and the
+  short list at the side of the screen). A tick there and in Settings keeps the short list on the screen (H does the
+  same); with it off, a small "H the buttons" stays at the side so nobody loses it for good.
+
 ## Ideas for later
 - Still the owner's call: should fixing the door cost scrap? Should the ending come sooner or later (9 intel)?
 - Raiders in their own cars; something big enough to chase the Ark.

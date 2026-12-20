@@ -114,8 +114,8 @@ that's making them. Then get ready, and go there.
 | **X** | knife | **T** | use a medikit on yourself |
 | **1 2** | guns | **3 to 9, 0** | traps and bombs |
 | **Y** or middle click | mark a spot for friends | **Tab** | radio a friend |
-| **M** | map | **Esc** | menu |
-| **H** | hide the keys | | |
+| **M** | map | **Esc** | menu, and what every button does |
+| **H** | show or hide the keys | | |
 
 **Driving:** W A S D, **Space** handbrake, **F** headlights, **click** horn or gun, **C** change the view, **X** next free seat, **E** get out.
 

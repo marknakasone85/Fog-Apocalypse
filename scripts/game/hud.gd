@@ -181,8 +181,7 @@ func _draw_all() -> void:
 		if me.hands_free():
 			_draw_hands(s, v, me)
 		_draw_watch(s, v, me)
-		if Settings.show_help:
-			_draw_keys(s)
+		_draw_keys(s)
 	_draw_compass(s, me)
 	_draw_boss(s)
 	_draw_story(s)
@@ -473,8 +472,21 @@ func _draw_hands(s: Vector2, v: Dictionary, me: Node3D) -> void:
 		_text(r.position + Vector2(35, 35), t, 13 if t.length() > 8 else 15, Ui.INK if n > 0 else Color(0.5, 0.5, 0.45, 0.7), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## What each button does. The short list sits at the side of the screen; all = true is every button, for the Esc menu.
+func keys(riding: bool, all := false) -> Array:
+	var k: Array = [["W S", "drive, brake, reverse"], ["A D", "steer"], ["Space", "handbrake"], ["F", "headlights"], ["Click", "horn, or the gun"], ["C", "change the view"], ["X", "next free seat"], ["E", "get out"], ["M", "map"], ["V", "night vision / thermal"], ["G", "gas mask"]] if riding else [["M", "map"], ["E", "use"], ["G", "gas mask"], ["V", "night vision / thermal"], ["F", "torch (hold: wind it up)"], ["X", "knife"], ["N", "throw a flare"], ["Z", "wipe your mask"], ["Q", "eat or drink"], ["T", "use a medikit"], ["R", "reload"], ["B", "army rounds"], ["Tab", "radio a friend"], ["Y", "mark a spot"], ["C", "crouch"]]
+	if not all:
+		return k + [["H", "hide this"]]
+	var first: Array = [["Mouse", "look around"]] if riding else [["W A S D", "walk"], ["Shift", "run"], ["Space", "jump"], ["Mouse", "look around"], ["Click", "shoot, or put a trap down"], ["Right click", "aim"], ["1 to 0, wheel", "choose what's in your hands"]]
+	return first + k + [["H", "this list on the screen, or off"], ["Esc", "this menu"]]
+
+
 func _draw_keys(s: Vector2) -> void:
-	var k := [["W S", "drive, brake, reverse"], ["A D", "steer"], ["Space", "handbrake"], ["F", "headlights"], ["Click", "horn, or the gun"], ["C", "change the view"], ["X", "next free seat"], ["E", "get out"], ["M", "map"], ["V", "night vision / thermal"], ["G", "gas mask"], ["H", "hide this"]] if game.me.riding != 0 else [["M", "map"], ["E", "use"], ["G", "gas mask"], ["V", "night vision / thermal"], ["F", "torch (hold: wind it up)"], ["X", "knife"], ["N", "throw a flare"], ["Z", "wipe your mask"], ["Q", "eat or drink"], ["T", "use a medikit"], ["R", "reload"], ["B", "army rounds"], ["Tab", "radio a friend"], ["Y", "mark a spot"], ["C", "crouch"], ["H", "hide this"]]
+	if not Settings.show_help:
+		_text(Vector2(30, s.y * 0.5), "H", 14, Color(Ui.ACID, 0.6))
+		_text(Vector2(50, s.y * 0.5), "the buttons", 14, Color(Ui.INK, 0.5))
+		return
+	var k := keys(game.me.riding != 0)
 	var y := s.y * 0.5 - k.size() * 10.5
 	_box(Rect2(20, y - 20, 236, k.size() * 21 + 12), Color(0.03, 0.04, 0.03, 0.35))
 	for e: Array in k:
@@ -939,11 +951,31 @@ func open_pause() -> void:
 	_open("pause", Ui.column([
 		Ui.label("PAUSED" if alone else "MENU (the game goes on)", 34, Ui.ACID),
 		Ui.button("Back to the game", close_panel, 420),
+		Ui.button("What the buttons do", open_keys, 420),
 		Ui.settings_rows(),
 		Ui.label("The game saves itself every morning." + ("   Join code for friends: %s" % Net.join_code if Net.is_host() else ""), 18, Ui.ACID if Net.is_host() else Ui.DIM),
 		Ui.button("Leave the game", func() -> void:
 			get_tree().paused = false
 			Net.leave(), 420)], 16))
+	if alone:
+		get_tree().paused = true
+
+
+## Every button, from the Esc menu; the tick keeps the short list at the side of the screen while you play.
+func open_keys() -> void:
+	var alone: bool = not Net.is_online()
+	var foot := keys(false, true)
+	var cols: Array = []
+	for part: Array in [["ON FOOT", foot.slice(0, 12)], ["", foot.slice(12)], ["IN A VEHICLE", keys(true, true)]]:
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 18)
+		g.add_theme_constant_override("v_separation", 2)
+		for e: Array in part[1]:
+			g.add_child(Ui.label(e[0], 19, Ui.ACID))
+			g.add_child(Ui.label(e[1], 19))
+		cols.append(Ui.column([Ui.label(part[0], 22, Ui.AMBER), g], 8))
+	_open("keys", Ui.column([Ui.label("WHAT THE BUTTONS DO", 34, Ui.ACID), Ui.row(cols, 44), Ui.keys_tick(), Ui.button("Back", open_pause, 420)], 16))
 	if alone:
 		get_tree().paused = true
 

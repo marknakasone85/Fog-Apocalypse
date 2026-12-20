@@ -130,6 +130,16 @@ func run() -> void:
 		game.hud.open_bench()
 		await snap("benchmenu")
 		game.hud.close_panel()
+	if want("keys"):
+		at(Vector3(3.2, 0.05, -1.5), Vector3(4.9, 1.2, -1.5), 12.0)
+		Settings.show_help = false
+		await snap("keyshint", 0.4)
+		Settings.show_help = true
+		game.hud.open_pause()
+		await snap("pause", 0.4)
+		game.hud.open_keys()
+		await snap("keys", 0.4)
+		game.hud.close_panel()
 	if want("fogin"):
 		at(Vector3(0.4, 0.05, -1.6), Vector3(0.2, 1.4, 4.2), 12.0)
 		st["door_open"] = true

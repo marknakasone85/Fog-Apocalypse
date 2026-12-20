@@ -53,6 +53,26 @@ func _ready() -> void:
 	check("pausing stops the clock on your own", get_tree().paused and g.st["hour"] == h)
 	await click("Back to the game")
 	check("and it goes on", not get_tree().paused)
+	g.hud.open_pause()
+	await click("What the buttons do")
+	check("the menu lists every button, on foot and in a vehicle", g.hud.panel_kind == "keys" and get_tree().paused and g.hud.keys(false, true).size() > 20 and g.hud.keys(true, true).size() > 10)
+	var missing: Array = []
+	var all := str(g.hud.keys(false, true)) + str(g.hud.keys(true, true))
+	for k: String in ["W A S D", "Shift", "Space", "Click", "Right click", "1 to 0, wheel", "E", "R", "G", "F", "V", "Q", "T", "X", "Z", "N", "B", "Y", "Tab", "M", "C", "H", "Esc"]:
+		if not all.contains('"%s"' % k):
+			missing.append(k)
+	check("with none left out %s" % str(missing), missing.is_empty())
+	var tick := find(get_tree().root, "Keep the buttons on the screen") as CheckBox
+	var was: bool = Settings.show_help
+	check("there's a tick for keeping them on the screen", tick != null and tick.button_pressed == was)
+	if tick:
+		tick.button_pressed = not was
+		check("which hides the list, or shows it", Settings.show_help != was)
+		tick.button_pressed = was
+	await click("Back")
+	check("Back is the menu again", g.hud.panel_kind == "pause" and find(get_tree().root, "Keep the buttons on the screen") != null)
+	await click("Back to the game")
+	check("and then the game", not get_tree().paused and g.hud.panel == null)
 	g.hud.open_bench()
 	await click("Noise Maker")
 	check("the workbench makes a trap", g.my()["pack"]["lure"] == 1)
