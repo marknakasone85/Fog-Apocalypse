@@ -953,7 +953,7 @@ func open_pause() -> void:
 		Ui.button("Back to the game", close_panel, 420),
 		Ui.button("What the buttons do", open_keys, 420),
 		Ui.settings_rows(),
-		Ui.label("The game saves itself every morning." + ("   Join code for friends: %s" % Net.join_code if Net.is_host() else ""), 18, Ui.ACID if Net.is_host() else Ui.DIM),
+		Ui.label("The game saves itself every morning." + ("   Join code for friends: %s" % Net.join_code if Net.is_host() and Net.join_code != "" else ""), 18, Ui.ACID if Net.is_host() and Net.join_code != "" else Ui.DIM),
 		Ui.button("Leave the game", func() -> void:
 			get_tree().paused = false
 			Net.leave(), 420)], 16))

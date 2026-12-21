@@ -118,6 +118,13 @@ get this right")
   HOST" on screen when the Wi-Fi goes quiet; friends are told at once when the host leaves; the join code stays the
   same for an evening.
 
+## Joining made easy (asked, 2026-12-21: "does anything from the goat war code session help?", then "Yes, drop the code")
+- No join code: friends click the bunker in the list and they're in. (The owner decided the same for Goat War Front:
+  kids at home don't need one.) A host can still tick "Ask friends for a code".
+- From Goat War Front's two-Mac sessions: joining keeps trying for 24 seconds; games are also found by asking every
+  address on the home network; and a game that this computer can hear but can't reach says so in the list, with
+  what to switch on, before anybody presses it.
+
 ## The buttons on the screen (asked, 2026-12-19: "should have option when pressing escape to have the button control on screen")
 - Esc > "What the buttons do": every button, on foot and in a vehicle (`hud.keys()`, one list for this page and the
   short list at the side of the screen). A tick there and in Settings keeps the short list on the screen (H does the

@@ -17,8 +17,15 @@ APP="$OUT/Fog Apocalypse.app/Contents/MacOS/Fog Apocalypse"
 ("$APP" --headless --max-fps 60 -- --host --port=$P --no-foes --restart-after=4 --profile=test_build_h --name=Boss --mute --probe --exit-after=30 > "$T/wifi_host.log" 2>&1; echo "EXIT $?" >> "$T/wifi_host.log") &
 sleep 3
 ("$APP" --headless --max-fps 60 -- --join=127.0.0.1 --port=$P --busy --profile=test_build_f --name=Pal --mute --probe --exit-after=24 > "$T/wifi_friend.log" 2>&1; echo "EXIT $?" >> "$T/wifi_friend.log") &
+# And the way a kid joins: the built app finds a game on the list and presses that game's own button (no code).
+("$APP" --headless --max-fps 60 -- --host --port=$((P+50)) --disc-port=$((P+2050)) --no-foes --profile=test_build_h2 --name=Boss --mute --probe --exit-after=26 > "$T/find_host.log" 2>&1; echo "EXIT $?" >> "$T/find_host.log") &
+sleep 3
+("$APP" --headless --max-fps 60 -- --page=together --find --disc-port=$((P+2050)) --profile=test_build_f2 --name=Pal --mute --probe --exit-after=20 > "$T/find_friend.log" 2>&1; echo "EXIT $?" >> "$T/find_friend.log") &
 wait
 bad=0
+fj=$(grep -c 'people=2' "$T/find_host.log"); fe=$(grep -c 'SCRIPT ERROR\|^ERROR' "$T/find_host.log" "$T/find_friend.log" | awk -F: '{s+=$2} END {print s}')
+echo "mac, found on the list and joined with its button: $fj status lines with both players, $fe errors, $(grep -c '^ok     found a game' "$T/find_friend.log") button pressed"
+(( fj >= 2 && fe == 0 )) && grep -q '^ok     found a game' "$T/find_friend.log" && grep -q 'EXIT 0' "$T/find_host.log" && grep -q 'EXIT 0' "$T/find_friend.log" || { bad=1; grep -m5 'ERROR\|FAILED' "$T/find_host.log" "$T/find_friend.log"; }
 after=$(sed -n '/CHECK the host presses/,$p' "$T/wifi_host.log" | grep -c 'people=2')
 fa=$(grep -c 'people=2' "$T/wifi_friend.log")
 e=$(grep -c 'SCRIPT ERROR\|^ERROR' "$T/wifi_host.log" "$T/wifi_friend.log" | awk -F: '{s+=$2} END {print s}')

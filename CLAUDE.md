@@ -36,14 +36,24 @@ things for seconds on bad Wi-Fi):
 - The host sends `_s_moves` (15/s); `_s_state` (everything, once, when a friend arrives or says `_c_hello`); then
   `_s_delta` 6/s: each change three times, plus everything else in turn (`_changes`, under 1000 bytes: one packet).
   A new key in `st`, `st.cars[id]` or `vit[id]` is synced by itself; never rely on a key being removed.
-- A friend's main menu offers "Join ...'s bunker again" (`Net.rejoin`, `Profile.data.rejoin`); the host's join code
-  stays the same for six hours (`host_code`) so that still works when the host has had to start again.
+- A friend's main menu offers "Join ...'s bunker again" (`Net.rejoin`, `Profile.data.rejoin`); a host's join code
+  (if they ask for one) stays the same for six hours (`host_code`) so that still works when the host starts again.
+- Finding and joining (0.5.3, from Goat War Front's two-Mac sessions): the host shouts "here's a game" twice a second
+  on `DISCOVERY_PORT` AND answers questions sent straight to it on `QUERY_PORT` (`_answer`); a friend on the Play
+  together page asks every address of its home network every 2 s (`_scan_targets`), so games are found when the
+  router eats broadcasts. A game that is heard for 6 s but never answers shows `Net.cant_reach()` under its button
+  (`direct`, `warned`): this computer can't send to it (Local Network switch, VPN, guest Wi-Fi) or the host's
+  firewall. Joining makes a NEW connection every 4 s for 24 s (`_try_again`). `NET_VERSION` also changes when what a
+  friend must do to join changes (fog-7: no code).
+- **A button that names an action must do it, and a test must press that button** (Goat War 2.1.5: the green JOIN
+  button only opened a page, and every test called the function behind it). `--find` presses the list's own button.
 - `tell()` > `_ev` for things that must arrive (messages, the ending); sounds and flashes go by `_fx` and may be lost.
 - Scenes change only with `Net.go_to()` (after the messages, before the free), and every `@rpc` in game.gd starts with
   `if not is_inside_tree(): return`: a message for a game that's just been left crashed the built app in Goat War.
   Never connect a timer or tween to a lambda that holds a node (bind values, or use the node's own tween).
 - People are remembered by `Profile.player_id()` (`_pids`, `_gone`, the save's packs): a friend who drops out and joins
-  again gets everything back. Joining needs `Net.join_code` (4 digits, kept six hours; tests on `--port` use 0000).
+  again gets everything back. Joining needs no code (the owner's call, as in Goat War Front); a host who ticks "Ask
+  friends for a code" (`Profile.data.ask_code`, `--code=` in tests) sets `Net.join_code` and friends get a box.
 
 ## Things that went wrong once
 - **Two Macs couldn't join each other (0.5.0, and Goat War Front).** Every Godot game is the same program file with
@@ -56,6 +66,14 @@ things for seconds on bad Wi-Fi):
   Apple (TN3179) says it tracks a program by its code signature and cannot do that properly for ad-hoc signing, and
   macOS 26.3 can keep an allowed app blocked: the lasting fix is a Developer ID (the owner's call). Programs started
   from Terminal are let through, which is the fallback in INSTALL.md.
+  Goat War Front (same symptom, 21 December, two Macs): the HOSTING Mac was allowed and got no packet on the game
+  port (`nettop -p <pid> -L 2 -x -n` shows it), so look at the JOINING Mac first. They connected after the game was
+  quit and reopened on the host, Local Network was toggled on the joining Mac, with Tailscale off: which step did it
+  isn't known. A Mac is allowed when /Library/Preferences/com.apple.networkextension.plist has MulticastPreferenceSet
+  true and DenyMulticast false for it (`tools/check_lan.sh` prints that).
+- Test copies must not show up in a real game's list or ask it questions (the family plays on this Mac): a test on
+  `--port` neither shouts nor looks; finding is tested on `--disc-port=N` (N and N + 1). Several picture windows at
+  once don't all draw: take menu pictures one at a time.
 - ENet "throttles": after late answers it throws away quick messages for seconds (a friend who had just joined saw
   nothing for 2.6 s). `Net._patience` switches it off; `tests/stall_friend.gd` counts the first 5 seconds.
 - The connection log (`Net.note`, `user://connection.log`, Play together > Show the connection log) is the first place
@@ -74,7 +92,8 @@ things for seconds on bad Wi-Fi):
 - `tests/run.sh` plays the game by script and checks every rule, all at once, about a minute; `tests/run.sh night traps`
   for some. `tests/together.sh`: two copies playing together. `tests/together.sh ride`: driving with a friend.
   `tests/party.sh`: four, and the host quits. **`tests/wifi.sh`: everything that has gone wrong over Wi-Fi (restart with
-  a busy friend, rejoin, bad Wi-Fi through `tests/badwifi.py`, wrong code); it must say ALL GOOD. Add a case for every
+  a busy friend, rejoin, bad Wi-Fi through `tests/badwifi.py`, found on the list and joined with its own button,
+  found by asking alone (`--no-bcast`), heard but not reachable (`--no-ask`), a host that opens late, codes); it must say ALL GOOD. Add a case for every
   new Wi-Fi bug.** `--test=review`: prints FACT lines about suspected holes in the rules. `--test=hard
   --difficulty=hard`: filters, and how long the Mother takes. Add a check when you add a rule.
 - `tests/shots.sh <folder> [names]`: pictures, in a window that doesn't take the keyboard or mouse. `--test=perf` (with

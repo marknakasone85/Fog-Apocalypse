@@ -1,8 +1,8 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.5.2"
-const NET_VERSION := "fog-6"
+const GAME_VERSION := "0.5.3"
+const NET_VERSION := "fog-7"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 

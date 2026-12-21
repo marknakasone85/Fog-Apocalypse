@@ -17,6 +17,7 @@ var _status: Label
 var _list: VBoxContainer
 var _roster: VBoxContainer
 var _page_name := ""
+var _code_row: Control    # the box for a host's code: only there when a host asks for one
 var _fix: Button          # "open the Mac's Local Network setting", shown while the Mac keeps the game off the Wi-Fi
 
 
@@ -46,7 +47,9 @@ func _ready() -> void:
 		if _status:
 			_status.text = s
 		if not Net.is_online() and _page_name == "lobby":
-			show_together())
+			show_together()
+		elif _page_name == "together" and Net.need_code:          # (turned away for the code: the box appears)
+			_refresh())
 	Sfx.music_play("menu")
 	if Net.is_online():
 		show_lobby()
@@ -56,6 +59,8 @@ func _ready() -> void:
 			_status.text = Net.last_status
 			Net.last_status = ""
 	var p := Settings.arg("page")
+	if p == "lobby" and not Net.is_online():          # (a picture of the host's lobby)
+		Net.host_game()
 	if p != "":
 		call("show_" + p)
 	if Settings.has_arg("shots"):
@@ -92,8 +97,9 @@ func _process(delta: float) -> void:
 	if world == null:
 		return
 	if is_instance_valid(_fix):
-		_fix.visible = Net.lan_blocked and OS.get_name() == "macOS" and _page_name in ["together", "lobby"]
-		if _fix.visible and is_instance_valid(_status) and _status.text == "":
+		var deaf: bool = _page_name == "together" and Net.found_hosts.values().any(func(h: Dictionary) -> bool: return h["warned"] and not h["direct"])
+		_fix.visible = (Net.lan_blocked or deaf) and OS.get_name() == "macOS" and _page_name in ["together", "lobby"]
+		if _fix.visible and Net.lan_blocked and is_instance_valid(_status) and _status.text == "":
 			_status.text = Net.lan_help()
 	_t += delta
 	var dens := world.show_time(18.9, 0, 30.0, 0.0, delta)
@@ -214,6 +220,8 @@ func show_together() -> void:
 	code.max_length = 4
 	code.custom_minimum_size.x = 110
 	code.text_changed.connect(func(s: String) -> void: Net.typed_code = s.strip_edges())
+	_code_row = Ui.row([Ui.label("This host asks for a code (it's on their screen):", 20), code])
+	_code_row.visible = false
 	var items: Array = [_name_row(), _gap(6),
 		Ui.button("Open my bunker to friends", func() -> void:
 			var err := Net.host_game()
@@ -221,14 +229,13 @@ func show_together() -> void:
 				show_lobby()
 			else:
 				_status.text = err, 440),
-		_gap(6), Ui.row([Ui.label("To join: the code on the host's screen", 22), code]),
-		Ui.label("Games on this Wi-Fi:", 22), _list,
+		_gap(6), Ui.label("Games on this Wi-Fi (click one to join):", 22), _list, _code_row,
 		Ui.row([ip, Ui.button("Join this address", func() -> void:
 			Profile.data["last_ip"] = ip.text
 			Profile.save()
 			var err := Net.join_game(ip.text)
 			if err != "":
-				_status.text = err)]),
+				_status.text = err, 240)]),
 		Ui.row([Ui.button("Back", func() -> void:
 			Net.leave(false)
 			show_main(), 200),
@@ -238,14 +245,39 @@ func show_together() -> void:
 	if not Net.start_listening():
 		_status.text = "Can't look for games (is the game open twice?). Use the address instead."
 	_refresh()
+	if Settings.has_arg("find"):
+		_find_test()
+
+
+## Tests (--find): joins the first game that turns up, by pressing its own button in the list, the way a kid does.
+## (Goat War Front's lesson: a test that calls the function behind a button doesn't notice a button that does nothing.)
+func _find_test() -> void:
+	for i in 300:
+		await get_tree().create_timer(0.1).timeout
+		if not is_inside_tree() or _page_name != "together" or not is_instance_valid(_list):
+			return
+		for c: Node in _list.get_children():
+			if c is Button and not c.is_queued_for_deletion() and not (c as Button).disabled:
+				print("ok     found a game on the list and pressed its button: %s" % (c as Button).text)
+				(c as Button).pressed.emit()
+				return
+	print("FAILED no game turned up on the list")
 
 
 func show_lobby() -> void:
 	_roster = Ui.column([], 6)
 	var items: Array = [Ui.label("IN THE BUNKER", 26), _roster, _gap(6)]
 	if Net.is_host():
-		items.append(Ui.label("JOIN CODE:  %s" % Net.join_code, 40, Ui.ACID))
-		items.append(Ui.label("Friends on your Wi-Fi pick Play together, type this code, then click your bunker.\nYour address: %s" % ", ".join(Net.local_addresses()), 19, Ui.DIM, 560))
+		if Net.join_code != "":
+			items.append(Ui.label("JOIN CODE:  %s" % Net.join_code, 40, Ui.ACID))
+		items.append(Ui.label("Friends on your Wi-Fi pick Play together, then click your bunker%s.\nYour address: %s" % [" and type this code" if Net.join_code != "" else "", ", ".join(Net.local_addresses())], 19, Ui.DIM, 560))
+		var ask := CheckBox.new()
+		ask.text = "Ask friends for a code"
+		ask.button_pressed = Net.join_code != ""
+		ask.toggled.connect(func(on: bool) -> void:
+			Net.set_ask_code(on)
+			show_lobby.call_deferred())
+		items.append(ask)
 		items.append(_difficulty_row())
 		var save := Profile.read_save()
 		if not save.is_empty():
@@ -271,17 +303,25 @@ func _refresh() -> void:
 			c.queue_free()
 		if Net.found_hosts.is_empty():
 			_list.add_child(Ui.label("Looking...", 20, Ui.DIM))
+		var coded := Net.need_code
 		for k: String in Net.found_hosts:
 			var h: Dictionary = Net.found_hosts[k]
-			var b := Ui.button("%s's bunker  (%d/%d%s)" % [h["host"], h["players"], GD.MAX_PLAYERS, ", playing now" if h["in_game"] else ""], func() -> void:
-				if Net.typed_code.length() != 4 and Net._test_code() == "":
-					_status.text = "First type the 4-digit code from the host's screen."
+			coded = coded or (h["code"] and h["same"])
+			var b := Ui.button("%s's bunker  (%d/%d%s%s)" % [h["host"], h["players"], GD.MAX_PLAYERS, ", playing now" if h["in_game"] else "", ", needs a code" if h["code"] else ""], func() -> void:
+				if h["code"] and Net._my_code() == "":
+					_status.text = "That host asks for a code. It's on their screen: type it in the box, then click the bunker again."
 				else:
-					Net.join_game(h["ip"]), 440)
+					Net.join_game(h["ip"], h["port"]), 440)
 			b.disabled = not h["same"] or h["players"] >= GD.MAX_PLAYERS
 			if not h["same"]:
-				b.text += "  different version"
+				b.text = "%s's bunker: a different version" % h["host"]
 			_list.add_child(b)
+			if not h["same"]:
+				_list.add_child(Ui.label("Put the newest Fog Apocalypse on both computers.", 18, Ui.AMBER, 540))
+			elif h["warned"] and not h["direct"]:
+				_list.add_child(Ui.label(Net.cant_reach(), 18, Ui.AMBER, 540))
+		if is_instance_valid(_code_row):
+			_code_row.visible = coded
 	elif _page_name == "lobby" and is_instance_valid(_roster):
 		for c in _roster.get_children():
 			c.queue_free()

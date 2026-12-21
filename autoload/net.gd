@@ -11,12 +11,13 @@ signal player_left(id: int)
 const GD := preload("res://scripts/data/game_data.gd")
 const GAME_PORT := 24690
 const DISCOVERY_PORT := 24691
+const QUERY_PORT := 24692          # a host answers "any games here?" questions sent straight to it on this one
 const TAG := "fog-apocalypse"
 
 var players := {}          # peer id -> {name}
 var in_game := false
 var cfg := {"difficulty": "normal", "seed": 1, "load": false}
-var found_hosts := {}      # session -> {ip, host, players, in_game, seen}
+var found_hosts := {}      # session -> {ip, port, host, players, in_game, same, code, direct, warned, first, seen}
 var end_reason := ""
 var last_status := ""
 
@@ -27,8 +28,12 @@ var _session := ""
 var _connecting := 0.0
 var _kick_after := {}
 var _next_scene := ""
-var join_code := ""        # the host: four digits, new for every game they open; friends have to type it
+var join_code := ""        # the host: "" = anybody on the Wi-Fi may join (the usual); else four digits friends must type
 var typed_code := ""       # a friend: what they typed
+var need_code := false     # a friend: a host has turned this computer away for the code (the menu shows the box)
+var _responder: PacketPeerUDP   # the host: answers questions sent straight to it
+var _scan: Array = []      # a friend: the addresses still to ask in this round
+var _scan_t := 0.0
 var _wrong := {}           # address -> [wrong tries, no more until]
 var _join_ip := ""         # a friend: where the host is
 var lan_blocked := false   # this computer won't let the game send on the Wi-Fi (a Mac with Local Network off for it)
@@ -42,6 +47,14 @@ var _report_ms := 0
 var _addr: RegEx
 var _frame_ms := 0
 const KEEP := 6 * 3600     # how long (s) "Join again" and the host's join code stay good
+## Joining keeps trying for JOIN_SECS, with a NEW connection every RETRY_MS (learnt in Goat War Front). One connection
+## alone sends its "let me in" at 0, 0.5, 1.5, 3.5, 7.5 and 15.5 s: a few lost ones and the time was up.
+const JOIN_SECS := 24.0
+const RETRY_MS := 4000
+var _try_ip := ""
+var _try_port := 0
+var _try_n := 0
+var _try_t := 0
 
 
 func _ready() -> void:
@@ -59,7 +72,11 @@ func _ready() -> void:
 			_kick_after[id] = 8.0)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.connection_failed.connect(func() -> void:
+		if _connecting > 2.0:          # (this try is over: the next one comes within a second)
+			_try_t = mini(_try_t, Time.get_ticks_msec() - RETRY_MS + 1000)
+		else:
+			_on_connection_failed())
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 
@@ -189,9 +206,9 @@ func _patience(id: int) -> void:
 		p.get_peer(id).throttle_configure(5000, 2, 0)
 
 
-## Tests (a game on --port) use 0000, or --code= on both.
+## Tests: --code=1234 on the host makes it ask for that code; on a friend it's the code they give.
 func _test_code() -> String:
-	return Settings.arg("code", "0000") if Settings.has_arg("port") or Settings.has_arg("code") else ""
+	return Settings.arg("code", "") if Settings.has_arg("code") else ""
 
 
 func is_online() -> bool:
@@ -207,6 +224,20 @@ func game_port() -> int:
 	return int(Settings.arg("port", str(GAME_PORT)))
 
 
+## Tests have their own pair of ports for finding games (--disc-port=N: N and N + 1), so they never turn up in the
+## list of a real game on this Wi-Fi, and never ask one questions. A test on --port alone doesn't look or shout at all.
+func disc_port() -> int:
+	return int(Settings.arg("disc-port", str(DISCOVERY_PORT)))
+
+
+func query_port() -> int:
+	return disc_port() + 1 if Settings.has_arg("disc-port") else QUERY_PORT
+
+
+func _finding() -> bool:
+	return Settings.has_arg("disc-port") or not Settings.has_arg("port")
+
+
 func player_name(id: int) -> String:
 	return str(players.get(id, {}).get("name", "Survivor"))
 
@@ -215,27 +246,50 @@ func player_name(id: int) -> String:
 func host_game() -> String:
 	leave(false)
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(game_port(), GD.MAX_PLAYERS - 1) != OK:
+	# (more connections than seats: somebody whose joining keeps failing can't use up the seats while they try again,
+	# and a fifth player is told "full" instead of getting no answer; _register keeps it to MAX_PLAYERS)
+	if peer.create_server(game_port(), 16) != OK:
 		return "Couldn't host. Is the game already open in another window?"
 	multiplayer.multiplayer_peer = peer
 	_session = str(randi())
-	# The code stays the same for the evening: if the host has to start again, friends' "Join again" still works.
-	var kept: Dictionary = Profile.data["host_code"]
-	var now := int(Time.get_unix_time_from_system())
-	join_code = str(kept.get("code", "")) if str(kept.get("code", "")).length() == 4 and now - int(kept.get("at", 0)) < KEEP else "%04d" % (randi() % 10000)
-	if _test_code() != "":
-		join_code = _test_code()
-	else:
-		Profile.data["host_code"] = {"code": join_code, "at": now}
-		Profile.save()
-	note("Opened my bunker to friends.")
+	_pick_code()
+	note("Opened my bunker to friends%s." % (" (they need the code)" if join_code != "" else ""))
 	players = {1: {"name": Profile.player_name(), "pid": Profile.player_id()}}
 	stop_listening()
-	_sender = PacketPeerUDP.new()
-	_sender.set_broadcast_enabled(true)
-	_bcast_t = 0.0
+	if _finding():
+		_sender = PacketPeerUDP.new()
+		_sender.set_broadcast_enabled(true)
+		_bcast_t = 0.0
+		_responder = PacketPeerUDP.new()
+		if _responder.bind(query_port()) != OK:
+			_responder = null
+			note("Couldn't open the port that answers friends' questions (is the game open twice?).")
 	roster_changed.emit()
 	return ""
+
+
+## No code is the usual (the owner, for Goat War Front and this game: kids at home don't need one). A host who ticks
+## "Ask friends for a code" gets four digits, the same for the evening: if they have to start again, friends'
+## "Join again" still works.
+func _pick_code() -> void:
+	join_code = ""
+	if _test_code() != "":
+		join_code = _test_code()
+	elif Profile.data.get("ask_code", false) == true:
+		var kept: Dictionary = Profile.data["host_code"]
+		var now := int(Time.get_unix_time_from_system())
+		join_code = str(kept.get("code", "")) if str(kept.get("code", "")).length() == 4 and now - int(kept.get("at", 0)) < KEEP else "%04d" % (randi() % 10000)
+		Profile.data["host_code"] = {"code": join_code, "at": now}
+		Profile.save()
+
+
+## The host's tick in the lobby.
+func set_ask_code(on: bool) -> void:
+	Profile.data["ask_code"] = on
+	Profile.save()
+	if is_host():
+		_pick_code()
+		note("Friends need the code now." if on else "Friends need no code now.")
 
 
 ## The game this computer was last in, if it's worth trying again: {} or {"ip", "code", "host"}.
@@ -253,25 +307,48 @@ func rejoin() -> String:
 		return "That game is too long ago. Join it from the list."
 	typed_code = str(r.get("code", ""))
 	note("Join again pressed.")
-	var err := join_game(str(r["ip"]))
-	_connecting = 20.0          # (the Wi-Fi may still be coming back)
-	return err
+	return join_game(str(r["ip"]), int(r.get("port", 0)))
 
 
-func join_game(ip: String) -> String:
+func join_game(ip: String, port := 0) -> String:
 	leave(false)
 	ip = ip.strip_edges()
 	if not ip.is_valid_ip_address():
 		return "Type the host's address, like 192.168.1.20 (it's on the host's screen)."
+	port = port if port >= 1024 and port <= 65535 else game_port()
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(ip, game_port()) != OK:
+	if peer.create_client(ip, port) != OK:
 		return "Couldn't start connecting to %s." % ip
 	multiplayer.multiplayer_peer = peer
 	_join_ip = ip
 	_let_in = false
-	_connecting = 8.0
+	_connecting = JOIN_SECS          # (the host may be loading, or the Wi-Fi may still be coming back)
+	_try_ip = ip
+	_try_port = port
+	_try_n = 1
+	_try_t = Time.get_ticks_msec()
+	var direct := true
+	for k: String in found_hosts:
+		if found_hosts[k]["ip"] == ip:
+			direct = found_hosts[k]["direct"]
+	note("Joining a game%s." % ("" if direct else " that has not answered this computer's questions"))
 	status.emit("Connecting to %s..." % ip)
 	return ""
+
+
+## Still no answer: throw the connection away and start a new one.
+func _try_again() -> void:
+	_try_n += 1
+	_try_t = Time.get_ticks_msec()
+	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+		multiplayer.multiplayer_peer.close()
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(_try_ip, _try_port) != OK:
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()          # (the next try comes in 4 s)
+		note("No answer yet; couldn't start try %d." % _try_n)
+		return
+	multiplayer.multiplayer_peer = peer
+	status.emit("No answer yet. Trying again... (try %d)" % _try_n)
 
 
 func leave(go_to_menu := true) -> void:
@@ -281,6 +358,9 @@ func leave(go_to_menu := true) -> void:
 	if _sender:
 		_sender.close()
 		_sender = null
+	if _responder:
+		_responder.close()
+		_responder = null
 	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -296,7 +376,7 @@ func leave(go_to_menu := true) -> void:
 # ---------------------------------------------------------------- connection events
 func _on_connected() -> void:
 	_connecting = 0.0
-	status.emit("Connected. Joining...")
+	status.emit("Connected%s. Joining..." % ("" if _try_n <= 1 else " on try %d" % _try_n))
 	_patience(1)
 	_register.rpc_id(1, Profile.player_name(), TAG, GD.NET_VERSION, Profile.player_id(), _my_code())
 
@@ -307,16 +387,42 @@ func _my_code() -> String:
 
 func _on_connection_failed() -> void:
 	_connecting = 0.0
+	var tries := _try_n
 	leave(false)
 	# (the host is on the list, so it's the same Wi-Fi: one of the two computers is keeping the game off it)
-	status.emit(lan_help() if lan_blocked else "No answer from that game. On the HOST's computer: a Mac needs System Settings > Privacy & Security > Local Network switched on for Fog Apocalypse, and its firewall (Network > Firewall) must let the game in. A PC needs the Wi-Fi set to Private. Then try again.")
+	status.emit(lan_help() if lan_blocked else "No answer from that game (%d tries). %s" % [tries, what_to_check()])
+
+
+## A VPN on this computer (Tailscale and the like give it an address from 100.64 to 100.127): it can send the game's
+## messages the wrong way.
+func vpn_on() -> bool:
+	for a: String in IP.get_local_addresses():
+		var p := a.split(".")
+		if p.size() == 4 and p[0] == "100" and int(p[1]) >= 64 and int(p[1]) <= 127:
+			return true
+	return false
+
+
+## What to look at when a game on the list can't be joined. This computer first: in Goat War Front, on two Macs, it
+## was the joining one (it heard the host and could send nothing back).
+func what_to_check() -> String:
+	var vpn := " A VPN is on on this computer: switch it off while you play." if vpn_on() else " Switch off any VPN."
+	if OS.get_name() == "macOS":
+		return "On THIS Mac: System Settings > Privacy & Security > Local Network, switch Fog Apocalypse off and on again, then quit the game and open it again.%s If that isn't it: the same on the host's Mac, or the host's firewall must let the game in. (A router's guest Wi-Fi does this too.)" % vpn
+	return "On THIS computer: let Fog Apocalypse through the firewall (private networks).%s On the host's computer: a Mac needs Local Network switched on for Fog Apocalypse, a PC needs the game let through its firewall. (A router's guest Wi-Fi does this too.)" % vpn
+
+
+## Under a game that is heard but doesn't answer.
+func cant_reach() -> String:
+	return "This computer can HEAR that game but can't REACH it. " + what_to_check()
 
 
 func _on_server_disconnected() -> void:
 	var reason := end_reason if end_reason != "" else "Lost the connection to the host. If their game is still going, join again: you keep your things."
 	end_reason = ""
 	var was := in_game
-	if reason.begins_with("Wrong code"):          # (the host has opened a new game since)
+	if reason.begins_with("Wrong code"):          # (the host has opened a new game since, or asks for a code now)
+		need_code = true
 		Profile.data["rejoin"] = {}
 		Profile.save()
 	if was:
@@ -355,9 +461,9 @@ func _register(nm: String, tag: String, version: String, pid: String, code: Stri
 	if w[0] >= 5 and Time.get_ticks_msec() < w[1]:
 		_reject(id, "Too many wrong codes. Wait a minute, then try again.")
 		return
-	if code != join_code:
+	if join_code != "" and code != join_code:
 		_wrong[addr] = [w[0] + 1, Time.get_ticks_msec() + 60000]
-		_reject(id, "Wrong code. It's on the host's screen (Esc shows it in a game).")
+		_reject(id, "Wrong code. It's on the host's screen (Esc shows it in a game)." if code != "" else "Wrong code: this host asks for one. It's on the host's screen (Esc shows it in a game).")
 		return
 	_wrong.erase(addr)
 	if players.size() >= GD.MAX_PLAYERS:
@@ -417,8 +523,8 @@ func _set_roster(r: Dictionary) -> void:
 	if not _let_in and players.has(multiplayer.get_unique_id()):
 		_let_in = true
 		note("The host let me in as %s (%d here)." % [player_name(multiplayer.get_unique_id()), players.size()])
-		if _test_code() == "" or Settings.has_arg("keep-rejoin"):
-			Profile.data["rejoin"] = {"ip": _join_ip, "code": _my_code(), "host": player_name(1), "at": int(Time.get_unix_time_from_system())}
+		if not Settings.has_arg("port") or Settings.has_arg("keep-rejoin"):
+			Profile.data["rejoin"] = {"ip": _join_ip, "port": _try_port, "code": _my_code(), "host": player_name(1), "at": int(Time.get_unix_time_from_system())}
 			Profile.save()
 	roster_changed.emit()
 
@@ -476,13 +582,18 @@ func local_addresses() -> Array:
 func start_listening() -> bool:
 	if _listener:
 		return true
+	if not _finding():
+		return true
 	_listener = PacketPeerUDP.new()
-	if _listener.bind(DISCOVERY_PORT) != OK:
+	if _listener.bind(disc_port()) != OK:
 		_listener = null
 		return false
 	_ask = PacketPeerUDP.new()
 	_ask.set_broadcast_enabled(true)
 	_ask_t = 0.0
+	_scan.clear()
+	_scan_t = 0.0
+	note("Looking for games on the Wi-Fi.")
 	return true
 
 
@@ -510,23 +621,82 @@ func _process(delta: float) -> void:
 				multiplayer.multiplayer_peer.disconnect_peer(id)
 	if _connecting > 0.0:
 		_connecting -= delta
-		if _connecting <= 0.0 and not is_online():
+		if is_online():
+			pass
+		elif _connecting <= 0.0:
 			_on_connection_failed()
+		elif _connecting > 2.0 and Time.get_ticks_msec() - _try_t >= RETRY_MS:
+			_try_again()
 	if _sender and is_host():
 		_bcast_t -= delta
 		if _bcast_t <= 0.0:
-			_bcast_t = 1.0
-			var bytes := JSON.stringify({"tag": TAG, "v": GD.NET_VERSION, "s": _session, "host": player_name(1),
-				"players": players.size(), "in_game": in_game}).to_utf8_buffer()
-			_shout(_sender, bytes)
-			_sender.set_dest_address("127.0.0.1", DISCOVERY_PORT)          # (two copies on one computer)
-			_sender.put_packet(bytes)
+			_bcast_t = 0.5
+			if not Settings.has_arg("no-bcast"):          # (a test of the question-and-answer way alone)
+				var bytes := _game_info(false)
+				_shout(_sender, bytes)
+				_sender.set_dest_address("127.0.0.1", disc_port())          # (two copies on one computer)
+				_sender.put_packet(bytes)
+	if _responder and is_host():
+		_answer()
 	if _listener:
 		_listen()
 		_ask_t -= delta
 		if _ask and _ask_t <= 0.0 and not is_online():
 			_ask_t = 2.0
 			_shout(_ask, JSON.stringify({"tag": TAG + "-ask"}).to_utf8_buffer())
+		if not is_online() and _connecting <= 0.0 and not Settings.has_arg("no-ask"):
+			# an asking round: a few addresses a frame (a whole home network in about a second), again 2 s later
+			if _scan.is_empty():
+				_scan_t -= delta
+				if _scan_t <= 0.0:
+					_scan = _scan_targets()
+					_scan_t = 2.0
+			for i in mini(6, _scan.size()):
+				_listener.set_dest_address(str(_scan.pop_back()), query_port())
+				_listener.put_packet((TAG + "?").to_utf8_buffer())
+
+
+## "Here's a game": what a host tells the Wi-Fi twice a second (direct = false), and what it answers a computer that
+## asked it straight (direct = true).
+func _game_info(direct: bool) -> PackedByteArray:
+	return JSON.stringify({"tag": TAG, "u": direct, "v": GD.NET_VERSION, "s": _session, "host": player_name(1), "port": game_port(),
+		"players": players.size(), "in_game": in_game, "code": join_code != ""}).to_utf8_buffer()
+
+
+## The host: answers "any games here?" straight back to whoever asked.
+func _answer() -> void:
+	var n := 0
+	while _responder.get_available_packet_count() > 0 and n < 32:
+		n += 1
+		var q := _responder.get_packet()
+		var ip := _responder.get_packet_ip()
+		var port := _responder.get_packet_port()
+		if q.size() > 64 or q.get_string_from_utf8() != TAG + "?" or not ip.is_valid_ip_address():
+			continue
+		_responder.set_dest_address(ip, port)
+		_responder.put_packet(_game_info(true))
+
+
+## Every address a friend asks "any games here?": the games it has heard first, then the whole home network (its 254
+## addresses), one by one. Shouted messages (broadcasts) are the first thing Wi-Fi routers lose or block; a question
+## sent straight to an address and its answer straight back get through like any other traffic. And a game that is
+## heard but never answers is one this computer can't join: the list says so before anybody presses Join.
+func _scan_targets() -> Array:
+	var t: Array = []
+	var nets := 0
+	for a: String in local_addresses():
+		if nets >= 2:
+			break
+		nets += 1
+		for n in range(1, 255):
+			var ip := "%s.%d" % [a.get_basename(), n]
+			if ip != a:
+				t.append(ip)
+	t.append("127.0.0.1")          # (two copies on one computer)
+	for k: String in found_hosts:          # (asked first: the list is taken from the end)
+		t.erase(found_hosts[k]["ip"])
+		t.append(found_hosts[k]["ip"])
+	return t
 
 
 ## Says something to everybody on the Wi-Fi, and notices when this computer won't let it out. A Mac asks once whether
@@ -539,7 +709,7 @@ func _shout(sock: PacketPeerUDP, bytes: PackedByteArray) -> void:
 	var out := 0
 	var said: Array = []
 	for t: String in targets:
-		sock.set_dest_address(t, DISCOVERY_PORT)
+		sock.set_dest_address(t, disc_port())
 		var err := sock.put_packet(bytes)
 		out += 1 if err == OK else 0
 		said.append(error_string(err))
@@ -588,12 +758,31 @@ func _listen() -> void:
 		var old: Dictionary = found_hosts.get(key, {})
 		if old.has("ip") and ip == "127.0.0.1":
 			ip = old["ip"]
-		var now := {"ip": ip, "host": str(d.get("host", "?")).substr(0, 16), "players": int(d.get("players", 1)),
-			"in_game": d.get("in_game", false) == true, "same": str(d.get("v", "")) == GD.NET_VERSION, "seen": Time.get_ticks_msec()}
-		changed = changed or old.is_empty() or old["players"] != now["players"] or old["in_game"] != now["in_game"]
+		var ms := Time.get_ticks_msec()
+		var now := {"ip": ip, "host": str(d.get("host", "?")).substr(0, 16), "players": int(d.get("players", 1)) if typeof(d.get("players")) == TYPE_FLOAT else 1,
+			"in_game": d.get("in_game", false) == true, "same": str(d.get("v", "")) == GD.NET_VERSION, "seen": ms,
+			"port": clampi(int(d.get("port", GAME_PORT)), 1024, 65535) if typeof(d.get("port")) == TYPE_FLOAT else GAME_PORT,
+			"code": d.get("code", false) == true,
+			# "direct": this host has answered a question this computer sent STRAIGHT to it (an older host can't say:
+			# no warning for those). A game that is only heard can't be joined.
+			"direct": old.get("direct", false) or d.get("u") == true or not d.has("u"),
+			"first": int(old.get("first", ms)), "warned": old.get("warned", false)}
+		if old.is_empty():
+			note("Found a game: %s's bunker%s." % [now["host"], "" if now["same"] else ", a different version"])
+		elif now["direct"] and not old["direct"] and old["warned"]:
+			note("%s's bunker answers this computer now." % now["host"])
+		for f: String in ["players", "in_game", "direct", "code", "ip"]:
+			changed = changed or old.is_empty() or old[f] != now[f]
 		found_hosts[key] = now
 	for k: String in found_hosts.keys():
-		if Time.get_ticks_msec() - int(found_hosts[k]["seen"]) > 4000:
+		var h: Dictionary = found_hosts[k]
+		if not h["direct"] and not h["warned"] and h["same"] and Time.get_ticks_msec() - int(h["first"]) > 6000:
+			h["warned"] = true
+			changed = true
+			note("Can hear %s's bunker, but it doesn't answer questions sent straight to it: joining won't work like this." % h["host"])
+			if Settings.has_arg("probe"):
+				print("NET can hear %s's bunker but can't reach it" % h["host"])
+		if Time.get_ticks_msec() - int(h["seen"]) > 8000:          # (was 4 s: a few lost shouts and the game blinked out of the list)
 			found_hosts.erase(k)
 			changed = true
 	if changed:

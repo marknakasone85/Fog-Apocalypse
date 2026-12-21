@@ -42,8 +42,8 @@ downloaded.
 - **From the code:** double-click **Play Fog Apocalypse.command**, or run `godot --path .` in the folder. Both need Godot 4.8.
 - **Building the downloads:** `tools/build_all.sh`, then `tools/check_build.sh`.
 
-**Together:** one person picks *Play together on the Wi-Fi > Open my bunker to friends* and reads out the 4-digit **join
-code** on their screen. The others pick *Play together*, type the code and click that bunker in the list. Everybody needs
+**Together:** one person picks *Play together on the Wi-Fi > Open my bunker to friends*. The others pick *Play
+together* and click that bunker in the list: no code needed (a host can tick *Ask friends for a code*). Everybody needs
 the same version. If your Wi-Fi drops, press **Join ...'s bunker again** on the main menu: you get your things back.
 On a Mac, press **Allow** when it asks about your local network (see [INSTALL.md](INSTALL.md) if joining gets no answer).
 

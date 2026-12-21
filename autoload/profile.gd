@@ -9,8 +9,8 @@ var data := {}
 func _ready() -> void:
 	if Settings.has_arg("profile"):
 		path = "user://profile_%s.json" % Settings.arg("profile").validate_filename()
-	# "rejoin": the game this computer was last in (Net.rejoin); "host_code": the join code this computer last gave out
-	data = {"name": "Survivor", "best_nights": 0, "last_ip": "", "id": "", "rejoin": {}, "host_code": {}}
+	# "rejoin": the game this computer was last in (Net.rejoin); "host_code": the join code this computer last gave out; "ask_code": this host asks friends for one
+	data = {"name": "Survivor", "best_nights": 0, "last_ip": "", "id": "", "rejoin": {}, "host_code": {}, "ask_code": false}
 	if FileAccess.file_exists(path):
 		var f := FileAccess.open(path, FileAccess.READ)
 		var d: Variant = JSON.parse_string(f.get_as_text()) if f else null

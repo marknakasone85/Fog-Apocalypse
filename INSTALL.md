@@ -48,16 +48,19 @@ The green **Code > Download ZIP** button gives you the source code instead, whic
 
 - Every computer needs the **same version** (the one on the Releases page). When a new version comes out,
   update every computer.
-- The host presses **Play together on the Wi-Fi > Open my bunker to friends**, and a 4-digit **join code** appears
-  (it's also on the Esc menu during a game). If the computer asks whether to accept incoming network
-  connections, press **Allow** (on a PC: tick **Private networks**, then **Allow**).
+- The host presses **Play together on the Wi-Fi > Open my bunker to friends**. If the computer asks whether to
+  accept incoming network connections, press **Allow** (on a PC: tick **Private networks**, then **Allow**).
 - Everyone else presses **Play together on the Wi-Fi**. If macOS asks to find devices on your local network, press
-  **Allow**. Type the host's join code, then click the game in the list (or type the address shown on the host's screen).
+  **Allow**. Then click the game in the list (or type the address shown on the host's screen). No code is needed.
+  The game keeps trying for 24 seconds, so give it a moment.
+- **Want a code?** The host can tick **Ask friends for a code**: four digits appear on the host's screen (and on the
+  Esc menu during a game), and friends get a box to type them in.
 - **Wi-Fi dropped?** Join again the same way: you get your mask, your pack and your health back.
-- **The game is in the list but joining gets no answer?** One of the two Macs is keeping the game off the Wi-Fi.
-  The game says so when it's your Mac, with a button that opens the setting; if it says there's no answer, look at
-  the host's Mac. On both: **System Settings > Privacy & Security > Local Network**, switch on Fog Apocalypse, then
-  try again (quit and reopen the game if it still won't join).
+- **The game is in the list but you can't get in?** After a few seconds the list says so itself, under the game:
+  "This computer can HEAR that game but can't REACH it." Nearly always it's the computer that is trying to join:
+  on that Mac open **System Settings > Privacy & Security > Local Network**, switch Fog Apocalypse **off and on
+  again**, then **quit the game and open it again**. Switch off any VPN (Tailscale and the like) on both computers.
+  If that isn't it, do the same on the host's Mac, and quit and reopen the game there too.
 - **Switched on and still no answer?** Some versions of macOS 26 have a fault where the switch is on and the game is
   still kept off the Wi-Fi. Switch Fog Apocalypse **off and on again** in that list, then quit and reopen the game
   (it may need doing again after the Mac restarts). If that doesn't help, start the game from **Terminal**, which
@@ -84,6 +87,7 @@ on a PC or Linux, replace the old folder. Your saved game is kept: it's stored s
   It sends a player name (it starts as "Survivor"; any nickname is fine, it doesn't need a real name) and nothing
   else about you or your computer. It keeps a connection log on your own computer (who joined and left, by nickname,
   and when the connection went quiet) and remembers the last game you joined so you can get back in.
-- **Never set up port forwarding** for ports 24690 or 24691 on your router: the game is for the home network only.
-- Anyone on the same Wi-Fi can see a hosted game, but only people you tell the join code can get in. It stays the
-  same for an evening (six hours), so friends who drop out can get straight back in, then changes.
+- **Never set up port forwarding** for ports 24690 to 24692 on your router: the game is for the home network only.
+- Anyone on the same Wi-Fi can see a hosted game and join it. On a Wi-Fi you share with people you don't know,
+  tick **Ask friends for a code** when you host: then only people you tell the four digits can get in. The code
+  stays the same for an evening (six hours), so friends who drop out can get straight back in, then changes.
