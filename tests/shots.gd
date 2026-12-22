@@ -130,6 +130,23 @@ func run() -> void:
 		game.hud.open_bench()
 		await snap("benchmenu")
 		game.hud.close_panel()
+	if want("scan"):          # the map on the screen and its scanner: by day in the street, by night at the door
+		clear_foes()
+		at(Vector3(20, 0.05, 22), Vector3(27, 1.4, 35), 13.0)
+		game.st["seen"]["shop"] = true
+		foe("stalker", Vector3(34, 0, 16), Monster.CALM)
+		foe("crawler", Vector3(8, 0, 34), Monster.CALM)
+		foe("stalker", Vector3(38, 0, 44), Monster.HUNT)
+		await snap("scan", 0.5)
+		game.hud.map_on = true
+		await snap("scanmap", 0.3)
+		game.hud.map_on = false
+		clear_foes()
+		at(Vector3(0.6, 0.05, 4.0), Vector3(0.6, 1.4, 9), 23.0)
+		for e: Array in [["stalker", Vector3(-6, 0, 16)], ["stalker", Vector3(7, 0, 20)], ["brute", Vector3(1, 0, 30)], ["crawler", Vector3(-14, 0, 6)]]:
+			foe(e[0], e[1], Monster.HUNT)
+		await snap("scannight", 0.5)
+		clear_foes()
 	if want("keys"):
 		at(Vector3(3.2, 0.05, -1.5), Vector3(4.9, 1.2, -1.5), 12.0)
 		Settings.show_help = false

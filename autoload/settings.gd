@@ -11,6 +11,7 @@ var music_volume := 0.5
 var quality := 2          # 0 low, 1 high, 2 ultra
 var fov := 78.0
 var show_help := true     # H hides the keys box
+var show_scanner := true  # the little map with the scanner, top right
 var difficulty := "normal"
 var gore := true          # blood and guts (off: nothing red, people just fall over)
 var args := {}
@@ -125,6 +126,7 @@ func _load() -> void:
 	mouse_sensitivity = clampf(float(c.get_value("controls", "mouse_sensitivity", mouse_sensitivity)), 0.0003, 0.01)
 	invert_y = bool(c.get_value("controls", "invert_y", invert_y))
 	show_help = bool(c.get_value("controls", "show_help", show_help))
+	show_scanner = bool(c.get_value("controls", "show_scanner", show_scanner))
 	master_volume = clampf(float(c.get_value("audio", "master", master_volume)), 0.0, 1.0)
 	music_volume = clampf(float(c.get_value("audio", "music", music_volume)), 0.0, 1.0)
 	quality = clampi(int(c.get_value("video", "quality", quality)), 0, 2)
@@ -142,6 +144,7 @@ func save() -> void:
 	c.set_value("controls", "mouse_sensitivity", mouse_sensitivity)
 	c.set_value("controls", "invert_y", invert_y)
 	c.set_value("controls", "show_help", show_help)
+	c.set_value("controls", "show_scanner", show_scanner)
 	c.set_value("audio", "master", master_volume)
 	c.set_value("audio", "music", music_volume)
 	c.set_value("video", "quality", quality)

@@ -118,6 +118,15 @@ get this right")
   HOST" on screen when the Wi-Fi goes quiet; friends are told at once when the host leaves; the join code stays the
   same for an evening.
 
+## A map and scanner on the screen (asked, 2026-12-22: "we should have an on screen map and sensor to buildings, monsters, etc")
+- A little map, top right, always there: you in the middle, the way you look is up. Buildings (a "?" until somebody
+  has been inside), roads, the bunker (on the edge when it's too far to fit), vehicles, friends, marked spots.
+- Its scanner shows every living thing within 45 m (`GD.SCAN_RANGE`), through walls and fog: red hunts you, amber
+  doesn't (yet), blue is the trader; and a line under it says how many. A quiet blip when hunters turn up.
+- *(filled in)* Motion sensors from the workbench now also put what moves near them on this map and on the big map
+  (M), however far away you are: a ring of them is an early warning. Esc > "Show the map and scanner" puts it away
+  for anyone who wants the fog to stay frightening.
+
 ## Joining made easy (asked, 2026-12-21: "does anything from the goat war code session help?", then "Yes, drop the code")
 - No join code: friends click the bunker in the list and they're in. (The owner decided the same for Goat War Front:
   kids at home don't need one.) A host can still tick "Ask friends for a code".

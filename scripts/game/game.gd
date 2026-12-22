@@ -2359,7 +2359,7 @@ func _net_send(delta: float) -> void:
 			_acts_t = 0.1
 			_send_acts()
 		if _move_t <= 0.0 and me:
-			_move_t = 0.05
+			_move_t = maxf(_move_t + 0.05, 0.0)          # (set to 0.05 it went every 4th frame: 15 a second, not 20)
 			_c_move.rpc_id(1, me.to_net())
 			if me.riding != 0 and me.seat == 0:
 				var c := PackedFloat32Array()
@@ -2367,7 +2367,7 @@ func _net_send(delta: float) -> void:
 				_c_drive.rpc_id(1, c)
 		return
 	if _move_t <= 0.0:
-		_move_t = 0.066
+		_move_t = maxf(_move_t + 0.0667, 0.0)
 		var a := PackedFloat32Array()
 		for id: int in people_nodes:
 			a.append(float(id))

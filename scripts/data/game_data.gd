@@ -1,7 +1,7 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.5.3"
+const GAME_VERSION := "0.5.4"
 const NET_VERSION := "fog-7"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
@@ -87,6 +87,7 @@ const FILTER_LIFE := 300.0        # seconds of clean air in a filter (Hard only)
 const BATTERY := 200.0            # seconds of torch
 const FLARE_TIME := 45.0
 const SENSOR_RANGE := 20.0
+const SCAN_RANGE := 45.0             # the map on the screen: from you to its edge, and how far its scanner picks living things up
 const MINE_DMG := 520.0
 const MINE_R := 4.0
 const RAIDER_GUN := {"dmg": 7.0, "range": 30.0}

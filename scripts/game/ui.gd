@@ -101,12 +101,23 @@ static func slider(text: String, lo: float, hi: float, value: float, f: Callable
 
 
 ## The tick that keeps the list of buttons at the side of the screen while you play (H does the same).
-static func keys_tick() -> CheckBox:
+static func keys_tick(short := false) -> CheckBox:
 	var b := CheckBox.new()
-	b.text = "Keep the buttons on the screen while you play (H)"
+	b.text = "Show the buttons (H)" if short else "Keep the buttons on the screen while you play (H)"
 	b.button_pressed = Settings.show_help
 	b.toggled.connect(func(on: bool) -> void:
 		Settings.show_help = on
+		Settings.save())
+	return b
+
+
+## The tick for the little map with the scanner (top right of the screen).
+static func scanner_tick() -> CheckBox:
+	var b := CheckBox.new()
+	b.text = "Show the map and scanner"
+	b.button_pressed = Settings.show_scanner
+	b.toggled.connect(func(on: bool) -> void:
+		Settings.show_scanner = on
 		Settings.save())
 	return b
 
@@ -151,4 +162,4 @@ static func settings_rows() -> VBoxContainer:
 		slider("Field of view", 60.0, 100.0, Settings.fov, func(v: float) -> void:
 			Settings.fov = v
 			Settings.save()),
-		row([ql, q]), label("(some of the picture changes start with the next game)", 16, DIM), keys_tick(), inv, gore])
+		row([ql, q]), label("(some of the picture changes start with the next game)", 16, DIM), row([keys_tick(true), scanner_tick()]), inv, gore])

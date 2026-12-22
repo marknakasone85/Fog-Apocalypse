@@ -12,6 +12,8 @@ off), plain words on the screen, and the screen always says what to do now (`hud
   fog (`show_time`); `kit.gd` = mesh + colliders + path-finding boxes in one; `props.gd` small things and traps.
 - `foe.gd` (walking, network) > `monster.gd`, `raider.gd` (thinking). `monster_model.gd` looks and animation.
 - `player.gd`: mine (camera, guns, what E points at) and the others (War Front soldiers via `people.gd`).
+- The little map with the scanner (top right): `hud._draw_scan` on its own clipped Control `hud.scan`; what it shows
+  is `hud.scanned()` (within `GD.SCAN_RANGE`, or moving near a motion sensor), worked out on every computer.
 - `hud.gd`, `ui.gd`, `scripts/menu/menu.gd`; `shaders/screen.gdshader` = night vision, thermal, mask, hurt.
 - `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
   Monsters too: `Monster.end` 16 = drops, 32 = torn apart (`gore.beast`), 0 = melts (plasma, or gore switched off).
@@ -74,6 +76,9 @@ things for seconds on bad Wi-Fi):
 - Test copies must not show up in a real game's list or ask it questions (the family plays on this Mac): a test on
   `--port` neither shouts nor looks; finding is tested on `--disc-port=N` (N and N + 1). Several picture windows at
   once don't all draw: take menu pictures one at a time.
+- The log said "75% arrived" on a perfect link: a timer set back to 0.05 s fires every 4th frame at 60 frames a
+  second (15 a second, not 20). Timers that set a rate add the interval (`_move_t`), and the link report measures
+  each player over the time they've been there.
 - ENet "throttles": after late answers it throws away quick messages for seconds (a friend who had just joined saw
   nothing for 2.6 s). `Net._patience` switches it off; `tests/stall_friend.gd` counts the first 5 seconds.
 - The connection log (`Net.note`, `user://connection.log`, Play together > Show the connection log) is the first place

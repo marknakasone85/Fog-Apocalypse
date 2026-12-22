@@ -178,6 +178,29 @@ func run() -> void:
 	game.add_trap("lamp", Vector3(4, 0, 9), 0.0)
 	clear_foes()
 	check("lamps and sensors go down", game.traps.size() == 2)
+	# the map on the screen and its scanner
+	put(Vector3(0, 0.05, 12))
+	var near := calm_one(Vector3(10, 0, 30))          # about 21 m away
+	game.spawn_foe("stalker", Vector3(90, 0, 12)).rest = 99.0          # 90 m: too far
+	await wait(0.2)
+	var got: Array = game.hud.scanned()
+	check("the scanner picks up what's within %d m, and that it isn't hunting" % int(GD.SCAN_RANGE), got.size() == 1 and got[0][2] == false, got)
+	near.mode = Monster.HUNT
+	near.angry_t = 99.0
+	check("  ... and when it is", game.hud.scanned().size() == 1 and game.hud.scanned()[0][2] == true)
+	check("the map is on the screen", game.hud.scan.visible)
+	Settings.show_scanner = false
+	await wait(0.1)
+	check("  ... and its tick puts it away", not game.hud.scan.visible)
+	Settings.show_scanner = true
+	clear_foes()
+	put(Vector3(70, 0.05, 70))
+	var mover := calm_one(Vector3(-22, 0, 28))        # far from me, 3 m from the motion sensor
+	mover.speed_now = 1.0
+	check("a motion sensor shows what moves near it on the map, however far away I am", game.hud.scanned().size() == 1)
+	mover.speed_now = 0.0
+	check("  ... and not what stands still", game.hud.scanned().is_empty())
+	clear_foes()
 	# marks, radio calls, the radio
 	put(Vector3(0, 0.05, 12))
 	look_at(Vector3(0, 0, 20))

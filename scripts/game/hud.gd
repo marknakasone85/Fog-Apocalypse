@@ -20,6 +20,11 @@ var _opened := 0.0
 var _msgs: Array = []           # [text, kind, time left]
 var _note := ["", true, 0.0]
 var map_on := false
+var scan: Control               # the little map with the scanner, always on the screen (under the bunker's box)
+var _scan_near := 0             # hunters on the scanner at the last look
+var _scan_calm := 0             # and the ones that aren't hunting
+var _scan_beep := 0.0
+const SCAN_SIZE := 230.0
 var _pings := {}                # peer id -> [where, seconds left]
 var _blips := 0
 var _beep_t := 0.0
@@ -52,6 +57,13 @@ func _ready() -> void:
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	face.draw.connect(_draw_all)
 	add_child(face)
+	scan = Control.new()
+	scan.clip_contents = true          # (roads and buildings are cut off at its edge)
+	scan.size = Vector2.ONE * SCAN_SIZE
+	scan.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scan.draw.connect(_draw_scan)
+	scan.visible = false
+	add_child(scan)
 	_grab()
 
 
@@ -95,7 +107,12 @@ func _process(delta: float) -> void:
 			_msgs.remove_at(i)
 	_note[2] -= delta
 	if game.me == null:
+		scan.visible = false
 		return
+	scan.visible = Settings.show_scanner and panel == null and not map_on and not game.my()["dead"]
+	if scan.visible:
+		scan.position = Vector2(face.size.x - 20.0 - SCAN_SIZE, 222.0)
+		scan.queue_redraw()
 	if Input.is_action_just_pressed("menu"):
 		if panel_kind == "over":
 			pass
@@ -181,6 +198,11 @@ func _draw_all() -> void:
 		if me.hands_free():
 			_draw_hands(s, v, me)
 		_draw_watch(s, v, me)
+		if scan.visible:          # what the scanner says, under the little map
+			var y := scan.position.y + SCAN_SIZE
+			_box(Rect2(scan.position.x, y, SCAN_SIZE, 26))
+			var t := "%d HUNTING YOU" % _scan_near if _scan_near > 0 else ("%d near, not hunting" % _scan_calm if _scan_calm > 0 else "Scanner, %d m: nothing near" % int(GD.SCAN_RANGE))
+			_text(Vector2(scan.position.x + SCAN_SIZE * 0.5, y + 19), t, 15, Color(1.0, 0.3, 0.22) if _scan_near > 0 else (Ui.AMBER if _scan_calm > 0 else Ui.DIM), HORIZONTAL_ALIGNMENT_CENTER)
 		_draw_keys(s)
 	_draw_compass(s, me)
 	_draw_boss(s)
@@ -646,8 +668,146 @@ func _draw_map(s: Vector2, me: Node3D) -> void:
 		var f := Vector2(-sin(p.yaw), -cos(p.yaw))
 		var col: Color = Color.WHITE if p == me else GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.3)
 		face.draw_colored_polygon(PackedVector2Array([q + f * 13, q + f.rotated(2.5) * 9, q + f.rotated(-2.5) * 9]), col)
+	for e: Array in scanned():          # what the scanner and the motion sensors have picked up
+		var q: Vector2 = at.call(e[0].x, e[0].z)
+		face.draw_circle(q, 5.5, Color(0, 0, 0, 0.6))
+		face.draw_circle(q, 3.5, Ui.BLUE if e[1] == "trader" else (Color(1.0, 0.18, 0.12) if e[2] else Ui.AMBER))
 	_text(o + Vector2(8, 22), "N", 20, Ui.INK)
 	_text(o + Vector2(size * 0.5, size + 9), "M: put the map away", 14, Ui.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+# ---------------------------------------------------------------- the map on the screen, and its scanner
+## What the scanner picks up: every living thing within GD.SCAN_RANGE of me, and whatever moves near a motion sensor
+## somebody put down. [[where, kind, hunting], ...]. Every computer works this out for itself (nothing is sent).
+func scanned() -> Array:
+	var out: Array = []
+	var here: Vector3 = game.me.global_position
+	var sensors: Array = []
+	for t: int in game.traps:
+		if game.traps[t]["kind"] == "sensor":
+			sensors.append(game.traps[t]["pos"])
+	for uid: int in game.foes:
+		var f: Node3D = game.foes[uid]
+		if f.kind == "egg" or f.is_down():
+			continue
+		var near := f.global_position.distance_to(here) <= GD.SCAN_RANGE
+		if not near and f.speed_now >= 0.35:
+			near = sensors.any(func(at: Vector3) -> bool: return f.global_position.distance_to(at) <= GD.SENSOR_RANGE)
+		if near:
+			var hunting: bool = f.kind == "mother" or (f.kind == "raider" and f.mode != 3) or (not f.kind in ["raider", "trader"] and f.mode == 2)
+			out.append([f.global_position, f.kind, hunting])
+	return out
+
+
+## The little map: me in the middle, the way I'm looking is up. Buildings, roads, the bunker, vehicles, friends, and
+## the scanner's dots: red hunts you, amber doesn't (yet), blue is the trader. Things too far away to fit sit on the edge.
+func _draw_scan() -> void:
+	var me: Node3D = game.me
+	if me == null:
+		return
+	var S := SCAN_SIZE
+	var mid := Vector2(S, S) * 0.5
+	var k := S * 0.5 / GD.SCAN_RANGE          # dots per metre
+	var here := Vector2(me.global_position.x, me.global_position.z)
+	var f := Vector2(-sin(me.yaw), -cos(me.yaw))
+	var r := Vector2(-f.y, f.x)
+	var put := func(x: float, z: float) -> Vector2:
+		var d := Vector2(x, z) - here
+		return mid + Vector2(d.dot(r), -d.dot(f)) * k
+	var edge := func(q: Vector2, inset: float) -> Vector2:          # onto the edge, if it's off the map
+		var d: Vector2 = q - mid
+		var m := maxf(absf(d.x), absf(d.y))
+		return q if m <= S * 0.5 - inset else mid + d / m * (S * 0.5 - inset)
+	var say := func(at: Vector2, t: String, size: int, c: Color) -> void:
+		var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		at.x = clampf(at.x, w * 0.5 + 3.0, S - w * 0.5 - 3.0)
+		scan.draw_string_outline(_font, at - Vector2(w * 0.5, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.75))
+		scan.draw_string(_font, at - Vector2(w * 0.5, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c)
+	scan.draw_rect(Rect2(Vector2.ZERO, Vector2(S, S)), Color(0.05, 0.08, 0.05, 0.78))
+	for ring: float in [15.0, 30.0, 45.0]:
+		scan.draw_arc(mid, ring * k, 0, TAU, 40, Color(0.5, 0.7, 0.4, 0.13), 1.0)
+	var sweep := fmod(_t, 2.4) / 2.4          # the scanner's ring going out
+	scan.draw_arc(mid, sweep * S * 0.72, 0, TAU, 48, Color(0.6, 0.95, 0.5, 0.28 * (1.0 - sweep)), 2.0)
+	for road: Array in GD.ROADS:
+		scan.draw_line(put.call(road[0].x, road[0].y), put.call(road[1].x, road[1].y), Color(0.42, 0.4, 0.3, 0.75), 4.0 * k + 2.0)
+	for p: Dictionary in GD.PLACES:
+		var c: Vector2 = p["pos"]
+		if absf(c.x - here.x) > GD.SCAN_RANGE * 1.9 or absf(c.y - here.y) > GD.SCAN_RANGE * 1.9:
+			continue
+		var h: Vector2 = (Vector2(p["size"].y, p["size"].x) if int(p["face"]) % 2 == 1 else p["size"]) * 0.5
+		var seen: bool = game.st["seen"].has(p["id"])
+		var q: Vector2 = put.call(c.x, c.y)
+		scan.draw_colored_polygon(PackedVector2Array([put.call(c.x - h.x, c.y - h.y), put.call(c.x + h.x, c.y - h.y), put.call(c.x + h.x, c.y + h.y), put.call(c.x - h.x, c.y + h.y)]),
+			Color(0.8, 0.77, 0.6, 0.9) if seen else Color(0.5, 0.48, 0.38, 0.7))
+		if Rect2(4, 4, S - 8, S - 8).has_point(q):
+			say.call(q + Vector2(0, 5), p["name"] if seen else "?", 12 if seen else 16, Ui.INK if seen else Color(1.0, 0.9, 0.5))
+	var b: Vector2 = put.call(0.0, 0.0)
+	scan.draw_colored_polygon(PackedVector2Array([put.call(-8.5, -8.0), put.call(8.5, -8.0), put.call(8.5, 8.0), put.call(-8.5, 8.0)]), Color(Ui.ACID, 0.85))
+	if Rect2(0, 0, S, S).has_point(b):
+		say.call(b + Vector2(0, 5), "BUNKER", 12, Color(0.08, 0.1, 0.04))
+	else:
+		var e: Vector2 = edge.call(b, 9.0)
+		scan.draw_rect(Rect2(e - Vector2(6, 6), Vector2(12, 12)), Ui.ACID)
+		say.call(edge.call(b, 26.0) + Vector2(0, 4), "BUNKER", 11, Ui.ACID)
+	if game.intel_step() >= 2 or game.st["cave"]:
+		scan.draw_arc(edge.call(put.call(Cave.MOUTH.x, Cave.MOUTH.y), 9.0), 6.0, 0, TAU, 16, Ui.RED, 2.5)
+	if (game.st["drop"] as Vector3) != Vector3.ZERO:
+		scan.draw_circle(edge.call(put.call(game.st["drop"].x, game.st["drop"].z), 8.0), 5.0, Ui.BLUE)
+	for t: int in game.traps:
+		var tp: Vector3 = game.traps[t]["pos"]
+		if game.traps[t]["kind"] == "sensor":
+			scan.draw_arc(put.call(tp.x, tp.z), GD.SENSOR_RANGE * k, 0, TAU, 32, Color(0.4, 0.8, 0.9, 0.3), 1.0)
+		scan.draw_rect(Rect2(put.call(tp.x, tp.z) - Vector2(1.5, 1.5), Vector2(3, 3)), Color(0.4, 0.8, 0.9, 0.9))
+	for id: int in game.st["cars"]:
+		var i: Dictionary = game.st["cars"][id]
+		if i.get("seen", false):
+			var q: Vector2 = put.call(i["pos"].x, i["pos"].z)
+			scan.draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(0.3, 0.6, 0.9) if i["run"] else Color(0.45, 0.45, 0.45))
+	for id: int in _pings:
+		var q: Vector2 = edge.call(put.call(_pings[id][0].x, _pings[id][0].z), 8.0)
+		var c: Color = GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.3)
+		scan.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7), q + Vector2(6, 0), q + Vector2(0, 7), q + Vector2(-6, 0)]), c)
+	var hunters := 0
+	var calm := 0
+	var pulse := 0.75 + 0.25 * sin(_t * 7.0)
+	for e: Array in scanned():
+		var q: Vector2 = put.call(e[0].x, e[0].z)
+		if not Rect2(0, 0, S, S).has_point(q):
+			continue
+		if e[1] == "trader":
+			scan.draw_circle(q, 4.5, Ui.BLUE)
+			say.call(q + Vector2(0, -7), "trader", 11, Ui.BLUE)
+			continue
+		hunters += 1 if e[2] else 0
+		calm += 0 if e[2] else 1
+		var c: Color = Color(1.0, 0.18, 0.12) if e[2] else Ui.AMBER
+		var big: float = {"brute": 6.5, "mother": 10.0}.get(e[1], 5.0)
+		scan.draw_circle(q, big + 2.0, Color(0, 0, 0, 0.6))
+		if e[1] == "raider":
+			scan.draw_rect(Rect2(q - Vector2(5, 5), Vector2(10, 10)), Color(c, pulse if e[2] else 0.9))
+		else:
+			scan.draw_circle(q, big, Color(c, pulse if e[2] else 0.9))
+	for id: int in game.people_nodes:
+		var p: Node3D = game.people_nodes[id]
+		if p == me or not game.vit.has(id):
+			continue
+		var q: Vector2 = edge.call(put.call(p.global_position.x, p.global_position.z), 9.0)
+		var c: Color = GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.3)
+		var pf := Vector2(-sin(p.yaw), -cos(p.yaw))
+		var d := Vector2(pf.dot(r), -pf.dot(f))
+		scan.draw_colored_polygon(PackedVector2Array([q + d * 9, q + d.rotated(2.5) * 7, q + d.rotated(-2.5) * 7]), Ui.RED if game.vit[id]["dead"] else c)
+	scan.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -9), mid + Vector2(6, 7), mid + Vector2(0, 3), mid + Vector2(-6, 7)]), Color.WHITE)
+	var north: Vector2 = edge.call(mid + Vector2(-r.y, f.y) * S, 11.0)          # (north is -z)
+	scan.draw_circle(north, 9.0, Color(0, 0, 0, 0.55))
+	say.call(north + Vector2(0, 5), "N", 14, Ui.INK)
+	scan.draw_rect(Rect2(Vector2.ONE, Vector2(S - 2, S - 2)), Color(Ui.RED, 0.9) if hunters > 0 else Color(0.36, 0.4, 0.26, 0.9), false, 2.0)
+	_scan_calm = calm
+	# a quiet blip when the first hunter turns up on it (and now and then while they're there)
+	_scan_beep -= get_process_delta_time()
+	if hunters > 0 and (_scan_near == 0 or _scan_beep <= 0.0) and not get_tree().paused:
+		_scan_beep = 2.4
+		Sfx.play2d("ping", -16.0, 1.9)
+	_scan_near = hunters
 
 
 ## A watch on your wrist: how long until it changes, and the filter on Hard.

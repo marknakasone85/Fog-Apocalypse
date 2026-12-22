@@ -70,7 +70,7 @@ func _ready() -> void:
 		check("which hides the list, or shows it", Settings.show_help != was)
 		tick.button_pressed = was
 	await click("Back")
-	check("Back is the menu again", g.hud.panel_kind == "pause" and find(get_tree().root, "Keep the buttons on the screen") != null)
+	check("Back is the menu again, with ticks for the buttons and for the map", g.hud.panel_kind == "pause" and find(get_tree().root, "Show the buttons") != null and find(get_tree().root, "Show the map and scanner") != null)
 	await click("Back to the game")
 	check("and then the game", not get_tree().paused and g.hud.panel == null)
 	g.hud.open_bench()
