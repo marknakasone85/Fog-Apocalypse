@@ -130,6 +130,21 @@ func run() -> void:
 		game.hud.open_bench()
 		await snap("benchmenu")
 		game.hud.close_panel()
+	if want("goal"):          # the yellow marker: ahead of you, and behind you
+		clear_foes()
+		game.my()["has"] = true
+		game.my()["on"] = true
+		at(Vector3(20, 0.05, 22), Vector3(27, 1.4, 35), 13.0)
+		await snap("goal", 0.6)
+		game.hud.map_on = true
+		await snap("goalmap", 0.3)
+		game.hud.map_on = false
+		at(Vector3(20, 0.05, 22), Vector3(-10, 1.4, 5), 19.0)
+		await snap("goalhome", 0.6)
+		at(Vector3(0.6, 0.05, 1.0), Vector3(3, 1.2, 4), 9.0)
+		game.my()["pack"]["intel"] = 1
+		await snap("goalin", 0.6)
+		game.my()["pack"]["intel"] = 0
 	if want("scan"):          # the map on the screen and its scanner: by day in the street, by night at the door
 		clear_foes()
 		at(Vector3(20, 0.05, 22), Vector3(27, 1.4, 35), 13.0)

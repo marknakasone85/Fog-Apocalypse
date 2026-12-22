@@ -127,6 +127,14 @@ get this right")
   (M), however far away you are: a ring of them is an early warning. Esc > "Show the map and scanner" puts it away
   for anyone who wants the fog to stay frightening.
 
+## The yellow marker (asked, 2026-12-22: "directions... if there's an objective, they just have to get it on the map")
+- The thing to do now (the box, top left) has a place whenever it is one: the nearest thing to search, the bunker's
+  door, the board for intel, the workbench, the cave mouth, the tank. That place is a yellow diamond on the little
+  map (with a dotted line from you, on the edge when it's far), on the big map ("GO HERE"), on the compass, and
+  floating in the world with the metres under it. Behind you or off to the side: an arrow at that edge of the screen.
+- *(filled in)* From outside, anything in the bunker is shown as its door; once inside, the marker moves to the thing
+  itself (upstairs shelves included). Nothing is sent over the Wi-Fi: each computer works out its own.
+
 ## Joining made easy (asked, 2026-12-21: "does anything from the goat war code session help?", then "Yes, drop the code")
 - No join code: friends click the bunker in the list and they're in. (The owner decided the same for Goat War Front:
   kids at home don't need one.) A host can still tick "Ask friends for a code".

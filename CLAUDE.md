@@ -14,6 +14,9 @@ off), plain words on the screen, and the screen always says what to do now (`hud
 - `player.gd`: mine (camera, guns, what E points at) and the others (War Front soldiers via `people.gd`).
 - The little map with the scanner (top right): `hud._draw_scan` on its own clipped Control `hud.scan`; what it shows
   is `hud.scanned()` (within `GD.SCAN_RANGE`, or moving near a motion sensor), worked out on every computer.
+- The yellow marker: `hud._advice()` may return a 4th part, a Vector3 (where to go); `hud.goal()` turns a spot in the
+  bunker into its door when you're outside, and `_goal` is drawn on both maps, the compass and in the world
+  (`_draw_goal`). New advice about a place should carry its place (`_spot(kind)`, `_place(id)`).
 - `hud.gd`, `ui.gd`, `scripts/menu/menu.gd`; `shaders/screen.gdshader` = night vision, thermal, mask, hurt.
 - `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
   Monsters too: `Monster.end` 16 = drops, 32 = torn apart (`gore.beast`), 0 = melts (plasma, or gore switched off).

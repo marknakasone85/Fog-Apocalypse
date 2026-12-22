@@ -72,7 +72,8 @@ On a Mac, press **Allow** when it asks about your local network (see [INSTALL.md
 ## Vehicles
 
 A little map with a scanner sits in the corner of the screen: buildings, roads, friends, and every living thing
-within 45 m (red is hunting you). The valley is big: 24 places, a loop of roads, and question marks on the map (**M**) until you've been there. Five vehicles
+within 45 m (red is hunting you). A yellow diamond on the map, the compass and in the world shows where the thing
+to do now is, and how far. The valley is big: 24 places, a loop of roads, and question marks on the map (**M**) until you've been there. Five vehicles
 are out there. The golf cart and the quad bike still run; the others are broken down. **Hold E** next to one to fix it with scrap, pour in fuel from the Gas Station or from cans you
 find, and drive.
 

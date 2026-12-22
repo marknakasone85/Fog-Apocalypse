@@ -21,6 +21,8 @@ var _msgs: Array = []           # [text, kind, time left]
 var _note := ["", true, 0.0]
 var map_on := false
 var scan: Control               # the little map with the scanner, always on the screen (under the bunker's box)
+var _goal: Variant = null       # where the thing to do now is (a Vector3), or null: drawn on the maps, the compass and in the world
+const GO := Color(1.0, 0.88, 0.2)
 var _scan_near := 0             # hunters on the scanner at the last look
 var _scan_calm := 0             # and the ones that aren't hunting
 var _scan_beep := 0.0
@@ -186,12 +188,14 @@ func _draw_all() -> void:
 	_draw_marks(s)
 	_draw_people(s)
 	if v["dead"]:
+		_goal = null
 		_draw_dead(s, v)
 	else:
+		_draw_todo(v, me)
+		_draw_goal(s, me)
 		if panel == null:
 			_draw_cross(s, me)
 			_draw_prompt(s, me)
-		_draw_todo(v, me)
 		_draw_you(s, v)
 		if me.riding != 0:
 			_draw_dash(s, me)
@@ -282,28 +286,29 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 	var ins: bool = me.inside()
 	var h: float = s["hour"]
 	var safe: bool = v["has"] and v["on"]
+	var home := Bunker.DOOR_POS          # (from outside, anything in the bunker is shown as its door: see goal())
 	if Net.silence() > 3.0:          # a friend: the Wi-Fi has gone quiet, or the host's game has stopped
 		return ["NO WORD FROM THE HOST", "%d seconds. Waiting for the Wi-Fi... (or Esc > Main menu, then Join again)" % int(Net.silence()), Ui.RED]
 	if not ins and not safe:
-		return ["PUT YOUR GAS MASK ON!" if v["has"] else "GET OUT OF THE FOG!", "Press G" if v["has"] else "It's poison. You can make a quick dash, but not for long.", Ui.RED]
+		return ["PUT YOUR GAS MASK ON!", "Press G", Ui.RED] if v["has"] else ["GET OUT OF THE FOG!", "It's poison. You can make a quick dash, but not for long.", Ui.RED, home]
 	if s["broken"]:
-		return ["FIX THE DOOR!", "Stand by it and hold E", Ui.RED]
+		return ["FIX THE DOOR!", "Stand by it and hold E", Ui.RED, home]
 	if v["on"] and not ins and game.counts_filters() and v["filter"] < 45.0 and v["pack"]["filter"] == 0:
-		return ["YOUR FILTER'S RUNNING OUT", "%d seconds of air. Get back to the bunker!" % int(v["filter"]), Ui.RED]
+		return ["YOUR FILTER'S RUNNING OUT", "%d seconds of air. Get back to the bunker!" % int(v["filter"]), Ui.RED, home]
 	if me.riding != 0:
 		var i: Dictionary = s["cars"][me.riding]
 		var cd: Dictionary = game.cars[me.riding].d
 		if not i["run"]:
 			return ["IT'S BROKEN DOWN", "Get out (E) and fix it with scrap", Ui.RED]
 		if i["fuel"] <= 0.0:
-			return ["OUT OF FUEL", "Get out (E). The Gas Station has some; cans turn up in garages and car boots", Ui.RED]
+			return ["OUT OF FUEL", "Get out (E). The Gas Station has some; cans turn up in garages and car boots", Ui.RED, Vector3(64, 0, 27)]
 		if i["fuel"] < 15.0:
 			return ["LOW ON FUEL", "%d%% left" % int(i["fuel"]), Ui.AMBER]
 		if i["hp"] < float(cd["hp"]) * 0.25:
 			return ["IT'S FALLING APART", "Stop and fix it before it breaks down", Ui.AMBER]
 	if s["door_t"] > 0.0 and ins:
 		var left := maxf(0.0, GD.DOOR_LIMIT - s["door_t"])
-		return ["SHUT THE DOOR!", "The fog gets in in %d s" % ceili(left) if left > 0.0 else "The fog is coming in!", Ui.RED if left < 6.0 else Ui.AMBER]
+		return ["SHUT THE DOOR!", "The fog gets in in %d s" % ceili(left) if left > 0.0 else "The fog is coming in!", Ui.RED if left < 6.0 else Ui.AMBER, home]
 	if ins and s["fog"] > GD.FOG_HURTS and not safe:
 		return ["FOG IN THE BUNKER", "Wear your mask (G) until the air is clean", Ui.RED]
 	if v["hp"] < 35.0 and v["pack"]["medikit"] > 0:
@@ -314,24 +319,24 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 			if game.traps[tid]["kind"] == "charge":
 				return ["RUN!", "Get away from the tank!", Ui.RED]
 		if p0["charge"] > 0:
-			return ["BLOW UP THE SOURCE", "Press 6, put the charge by the tank, and run", Ui.RED]
+			return ["BLOW UP THE SOURCE", "Press 6, put the charge by the tank, and run", Ui.RED, Cave.SOURCE]
 		if Cave.inside(me.global_position):
-			return ["FIND WHERE THE FOG COMES FROM", "Something tore open behind her. There are charges in the lab.", Ui.AMBER]
+			return ["FIND WHERE THE FOG COMES FROM", "Something tore open behind her. There are charges in the lab.", Ui.AMBER, Cave.CRATE]
 	if s["boss"] >= 0.0:
 		return ["KILL THE MOTHER", "Get out of the red rings. When her chest opens, shoot the heart.", Ui.RED]
 	if Cave.inside(me.global_position):
-		return ["FIND THE MOTHER", "Shoot or burn the eggs before you get close", Ui.AMBER]
+		return ["FIND THE MOTHER", "Shoot or burn the eggs before you get close", Ui.AMBER, Cave.THRONE]
 	if s["raid"] > 0:
 		return ["RAIDERS!", "Shoot them before they get to your food", Ui.RED]
 	if game.is_night():
 		if not ins and me.riding != 0:
-			return ["DRIVE HOME!", "They're hunting you. Run them over on the way. The bunker is on the compass.", Ui.RED]
+			return ["DRIVE HOME!", "They're hunting you. Run them over on the way. Follow the yellow marker.", Ui.RED, home]
 		if not ins:
-			return ["GET INSIDE!", "They're hunting you", Ui.RED]
+			return ["GET INSIDE!", "They're hunting you", Ui.RED, home]
 		if me.gun() == "":
-			return ["TAKE A GUN", "They're on the wall downstairs", Ui.AMBER]
+			return ["TAKE A GUN", "They're on the wall downstairs", Ui.AMBER, _spot("gun")]
 		if s["door_hp"] < 45.0:
-			return ["THE DOOR WON'T LAST", "Stand by it and hold E to fix it", Ui.AMBER]
+			return ["THE DOOR WON'T LAST", "Stand by it and hold E to fix it", Ui.AMBER, home]
 		return ["STAY INSIDE UNTIL MORNING", "Shoot out of the windows. Press V for night vision.", Ui.INK]
 	for uid: int in game.foes:
 		var f: Node3D = game.foes[uid]
@@ -339,12 +344,12 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 			if f.mode == 1:
 				return ["STOP RUNNING!", "It's getting angry", Ui.AMBER]
 			if f.mode == 2:
-				return ["IT'S AFTER YOU!", "Run for the bunker or fight", Ui.RED]
+				return ["IT'S AFTER YOU!", "Run for the bunker or fight", Ui.RED, home]
 			if f.mode == 0:
 				return ["WALK, DON'T RUN", "It won't hurt you unless you run at it or shoot", Ui.INK]
 	for uid: int in game.foes:
 		if game.foes[uid].kind == "trader" and game.foes[uid].mode == 1 and ins:
-			return ["SOMEBODY'S AT THE WINDOW", "A lantern means a trader: press E at the front window. No lantern? It's a trap: shoot first.", Ui.AMBER]
+			return ["SOMEBODY'S AT THE WINDOW", "A lantern means a trader: press E at the front window. No lantern? It's a trap: shoot first.", Ui.AMBER, _spot("shutter")]
 	if v["on"] and maxf(me.dust, me.blood) > 0.6:
 		return ["WIPE YOUR MASK", "Press Z", Ui.INK]
 	if me.light_on and me.battery < 30.0:
@@ -353,40 +358,46 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 		for c: int in game.cars:
 			var i: Dictionary = s["cars"][c]
 			if not i["run"] and me.global_position.distance_to(i["pos"]) < 22.0:
-				return ["YOU COULD FIX THAT", "%s: hold E next to it, it takes scrap" % V.ALL[i["kind"]]["name"], Ui.ACID]
+				return ["YOU COULD FIX THAT", "%s: hold E next to it, it takes scrap" % V.ALL[i["kind"]]["name"], Ui.ACID, i["pos"]]
 	if h > 18.5 and not ins:
-		return ["NIGHT IS COMING", "Go back to the bunker", Ui.AMBER]
+		return ["NIGHT IS COMING", "Go back to the bunker", Ui.AMBER, home]
 	if not v["has"]:
-		return ["GET A GAS MASK", "On the hooks by the door" if s["masks"] > 0 else "Dash to the Old House: there are two in the locker", Ui.INK]
+		return ["GET A GAS MASK", "On the hooks by the door" if s["masks"] > 0 else "Dash to the Old House: there are two in the locker", Ui.INK, _spot("masks") if s["masks"] > 0 else _place("oldhouse")]
 	if me.guns[0] == "":
-		return ["TAKE A GUN", "They're on the wall. Ammo and armour too, all free", Ui.INK]
+		return ["TAKE A GUN", "They're on the wall. Ammo and armour too, all free", Ui.INK, _spot("gun")]
 	var p: Dictionary = v["pack"]
 	if minf(v["food"], v["water"]) < 45.0:
 		if p["food"] + p["water"] > 0:
 			return ["EAT OR DRINK", "Press Q", Ui.AMBER]
 		if s["food"] + s["water"] > 0:
-			return ["EAT OR DRINK", "Upstairs in the bunker", Ui.AMBER]
+			return ["EAT OR DRINK", "Upstairs in the bunker", Ui.AMBER, _spot("food" if s["food"] > 0 and (v["food"] <= v["water"] or s["water"] == 0) else "water")]
 	if p["intel"] > 0:
-		return ["YOU'VE GOT INTEL", "Pin it on the board in the bunker" if not ins else "Pin it on the board by the door", Ui.ACID]
+		return ["YOU'VE GOT INTEL", "Pin it on the board in the bunker" if not ins else "Pin it on the board by the door", Ui.ACID, _spot("intel")]
 	if p["food"] >= GD.PACK["food"] or p["water"] >= GD.PACK["water"] or p["scrap"] >= 20:
-		return ["TAKE IT HOME", "Food and water go upstairs, scrap on the workbench", Ui.INK]
+		return ["TAKE IT HOME", "Food and water go upstairs, scrap on the workbench", Ui.INK, _spot("food" if p["food"] > 0 else ("water" if p["water"] > 0 else "bench"))]
 	if ins and int(s["radio_day"]) != int(s["day"]) and int(s["day"]) >= 2 and h < 12.0:
-		return ["LISTEN TO THE RADIO", "It's on the small table by the door. It knows what's coming today", Ui.INK]
+		return ["LISTEN TO THE RADIO", "It's on the small table by the door. It knows what's coming today", Ui.INK, _spot("radio")]
 	if ins and p["food"] + p["water"] > 0:
-		return ["PUT YOUR FOOD AND WATER AWAY", "On the shelves upstairs", Ui.INK]
+		return ["PUT YOUR FOOD AND WATER AWAY", "On the shelves upstairs", Ui.INK, _spot("food" if p["food"] > 0 else "water")]
 	if me.riding != 0 and not s["cars"][me.riding]["cargo"].is_empty() and game.car_home(me.riding):
 		return ["UNLOAD", "Get out (E) and press E at the back of it", Ui.ACID]
 	if ins and s["scrap"] + p["scrap"] >= 7 and game.traps.is_empty() and p["turret"] + p["lure"] + p["shock"] == 0:
-		return ["MAKE A TRAP", "At the workbench, before it gets dark", Ui.INK]
+		return ["MAKE A TRAP", "At the workbench, before it gets dark", Ui.INK, _spot("bench")]
 	if s["cave"] or (game.intel_step() >= 2 and h < 17.0):
 		var missing := _not_ready(v, me)
 		if missing != "":
-			return ["GET READY FOR THE CAVE", missing, Ui.ACID]
+			var where: Variant = null          # (where that is: how the line starts says which)
+			for e: Array in [["Make", _spot("bench")], ["Take a medikit", _place("clinic")], ["Put your armour", _spot("armor")], ["Eat", _spot("food")], ["Take a second", _spot("gun")]]:
+				if missing.begins_with(e[0]):
+					where = e[1]
+			return ["GET READY FOR THE CAVE", missing, Ui.ACID, where] if where != null else ["GET READY FOR THE CAVE", missing, Ui.ACID]
+		var mouth := Vector3(Cave.MOUTH.x, 0, Cave.MOUTH.y)
 		if not s["cave"]:
-			return ["ATTACK THE CAVE", "Put a Blast Charge (6) against the wall at the mouth, then run", Ui.ACID]
-		return ["ATTACK THE CAVE", "She's at the far end. Go together.", Ui.ACID]
+			return ["ATTACK THE CAVE", "Put a Blast Charge (6) against the wall at the mouth, then run", Ui.ACID, mouth]
+		return ["ATTACK THE CAVE", "She's at the far end. Go together.", Ui.ACID, Cave.THRONE if Cave.inside(me.global_position) else mouth]
 	var near := ""
 	var d := INF
+	var at := Vector3.ZERO
 	for c in game.world.containers.size():
 		if not game.empty.has(c):
 			var q: Dictionary = game.world.containers[c]
@@ -394,7 +405,36 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 			if dist < d and q["place"] != "wrecked car":
 				d = dist
 				near = q["place"]
-	return ["SEARCH FOR FOOD AND WATER", "Nearest: %s, %d m" % [near, int(d)] if near != "" else "Everything's been searched. More turns up each morning.", Ui.INK]
+				at = q["pos"]
+	if near == "":
+		return ["SEARCH FOR FOOD AND WATER", "Everything's been searched. More turns up each morning.", Ui.INK]
+	return ["SEARCH FOR FOOD AND WATER", "%s is the nearest" % near, Ui.INK, at]
+
+
+## Where a thing in the bunker is (the first one of that kind you can press E on).
+func _spot(kind: String) -> Vector3:
+	for u: Dictionary in game.world.bunker.uses:
+		if u["kind"] == kind:
+			return u["pos"]
+	return Bunker.DOOR_POS
+
+
+func _place(id: String) -> Vector3:
+	for p: Dictionary in GD.PLACES:
+		if p["id"] == id:
+			return Vector3(p["pos"].x, 0, p["pos"].y)
+	return Vector3.ZERO
+
+
+## Where to go for the thing to do now: the fourth part of _advice(), or null when it isn't a place. Something inside
+## the bunker, seen from outside, is the bunker's door.
+func goal(a: Array, me: Node3D) -> Variant:
+	if a.size() < 4:
+		return null
+	var g: Vector3 = a[3]
+	if Bunker.inside(g) and not me.inside():
+		return Bunker.DOOR_POS + Vector3(0, 0, 0.9)
+	return g
 
 
 ## The one thing still missing before you go for the cave ("" = ready).
@@ -440,14 +480,53 @@ func _draw_story(s: Vector2) -> void:
 
 func _draw_todo(v: Dictionary, me: Node3D) -> void:
 	var a := _advice(v, me)
-	var w := maxf(_font.get_string_size(a[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x, _font.get_string_size(a[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 34.0
+	_goal = goal(a, me)
+	var far := "" if _goal == null else "%d m" % int(me.global_position.distance_to(_goal))
+	var lead := _font.get_string_size(far, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 34.0 if far != "" else 0.0
+	var w := maxf(_font.get_string_size(a[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x, _font.get_string_size(a[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + lead) + 34.0
 	_box(Rect2(20, 20, w, 76))
 	var c: Color = a[2]
 	if c == Ui.RED and fmod(_t, 0.8) < 0.4:
 		c = Color(1.0, 0.75, 0.7)
 	face.draw_rect(Rect2(20, 20, 5, 76), a[2])
 	_text(Vector2(38, 52), a[0], 27, c)
-	_text(Vector2(38, 82), a[1], 19, Ui.INK)
+	if far != "":          # how far it is, with the same yellow diamond as on the maps
+		_diamond(face, Vector2(46, 75), 7.0)
+		_text(Vector2(60, 82), far, 19, GO)
+	_text(Vector2(38 + lead, 82), a[1], 19, Ui.INK)
+
+
+func _diamond(on: CanvasItem, q: Vector2, r: float, c := GO) -> void:
+	on.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -r - 3), q + Vector2(r + 3, 0), q + Vector2(0, r + 3), q + Vector2(-r - 3, 0)]), Color(0, 0, 0, 0.7))
+	on.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -r), q + Vector2(r, 0), q + Vector2(0, r), q + Vector2(-r, 0)]), c)
+
+
+## The yellow marker in the world: where the thing to do now is, and how far. Off to one side or behind you, an
+## arrow at that edge of the screen says which way to turn.
+func _draw_goal(s: Vector2, me: Node3D) -> void:
+	if _goal == null or panel != null or map_on:
+		return
+	var g: Vector3 = _goal
+	var d := me.global_position.distance_to(g)
+	if d < 2.2:
+		return
+	var cam: Camera3D = me.cam
+	var at := g + Vector3(0, 0.5 if g.y > 0.3 else 1.6, 0)
+	var q := cam.unproject_position(at)
+	if not cam.is_position_behind(at) and Rect2(70, 110, s.x - 140, s.y - 260).has_point(q):
+		var bob := 4.0 * sin(_t * 4.0)
+		_diamond(face, q + Vector2(0, bob - 14), 9.0)
+		_text(q + Vector2(0, 22), "%d m" % int(d), 17, GO, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	var to := Vector2(g.x - me.global_position.x, g.z - me.global_position.z)
+	var side := signf(to.dot(Vector2(cos(me.yaw), -sin(me.yaw))))          # +1: it's to my right
+	if side == 0.0:
+		side = 1.0
+	var behind := to.dot(Vector2(-sin(me.yaw), -cos(me.yaw))) < 0.0
+	var e := Vector2(s.x * 0.5 + side * (s.x * 0.5 - 300.0), s.y * 0.5 - 40.0)
+	var k := 1.0 + 0.15 * sin(_t * 6.0)
+	face.draw_colored_polygon(PackedVector2Array([e + Vector2(side * 26 * k, 0), e + Vector2(-side * 8, -20 * k), e + Vector2(-side * 8, 20 * k)]), GO)
+	_text(e + Vector2(0, 46), ("TURN ROUND  %d m" if behind else "%d m") % int(d), 17, GO, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_you(s: Vector2, v: Dictionary) -> void:
@@ -529,6 +608,9 @@ func _draw_compass(s: Vector2, me: Node3D) -> void:
 	for e: Array in [["N", Vector3.FORWARD], ["E", Vector3.RIGHT], ["S", Vector3.BACK], ["W", Vector3.LEFT]]:
 		put.call(e[1], e[0], Ui.DIM, 18, 38.0)
 	var here := me.global_position
+	if _goal != null:          # which way the thing to do now is (at the end of the strip when it's off to one side)
+		var ga := wrapf(atan2(-(_goal.x - here.x), -(_goal.z - here.z)) - look, -PI, PI)
+		_diamond(face, Vector2(s.x * 0.5 - clampf(ga / 1.15, -1.0, 1.0) * w * 0.5, 15.0), 6.0)
 	if not me.inside():
 		put.call(-here, "BUNKER %d m" % int(here.length()), Ui.ACID, 20, 39.0)
 		var list: Array = []
@@ -668,6 +750,12 @@ func _draw_map(s: Vector2, me: Node3D) -> void:
 		var f := Vector2(-sin(p.yaw), -cos(p.yaw))
 		var col: Color = Color.WHITE if p == me else GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.3)
 		face.draw_colored_polygon(PackedVector2Array([q + f * 13, q + f.rotated(2.5) * 9, q + f.rotated(-2.5) * 9]), col)
+	if _goal != null:
+		var gq: Vector2 = at.call(_goal.x, _goal.z)
+		var mq: Vector2 = at.call(me.global_position.x, me.global_position.z)
+		face.draw_dashed_line(mq, gq, Color(GO, 0.85), 2.0, 7.0)
+		_diamond(face, gq, 8.0)
+		_text(gq + Vector2(0, 26), "GO HERE", 14, GO, HORIZONTAL_ALIGNMENT_CENTER)
 	for e: Array in scanned():          # what the scanner and the motion sensors have picked up
 		var q: Vector2 = at.call(e[0].x, e[0].z)
 		face.draw_circle(q, 5.5, Color(0, 0, 0, 0.6))
@@ -796,6 +884,12 @@ func _draw_scan() -> void:
 		var pf := Vector2(-sin(p.yaw), -cos(p.yaw))
 		var d := Vector2(pf.dot(r), -pf.dot(f))
 		scan.draw_colored_polygon(PackedVector2Array([q + d * 9, q + d.rotated(2.5) * 7, q + d.rotated(-2.5) * 7]), Ui.RED if game.vit[id]["dead"] else c)
+	if _goal != null:          # where to go: a dotted line and the yellow diamond (on the edge when it's further away)
+		var gq: Vector2 = edge.call(put.call(_goal.x, _goal.z), 11.0)
+		var n := int(mid.distance_to(gq) / 9.0)
+		for j in range(2, n):
+			scan.draw_circle(mid.lerp(gq, float(j) / n), 1.6, Color(GO, 0.8))
+		_diamond(scan, gq, 6.0 + 1.5 * sin(_t * 5.0))
 	scan.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -9), mid + Vector2(6, 7), mid + Vector2(0, 3), mid + Vector2(-6, 7)]), Color.WHITE)
 	var north: Vector2 = edge.call(mid + Vector2(-r.y, f.y) * S, 11.0)          # (north is -z)
 	scan.draw_circle(north, 9.0, Color(0, 0, 0, 0.55))
