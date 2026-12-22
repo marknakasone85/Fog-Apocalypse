@@ -33,7 +33,8 @@ func run() -> void:
 	check("sell some food", pack["food"] == 0 and pack["mil"] == 7, pack["mil"])
 	game.hud.close_panel()
 	t.take_hit(999.0, 0.0, Vector3.ZERO, 1)
-	check("kill one and nobody comes for days", st["no_trader"] > st["day"] + 3 and game.bags.size() == 1)
+	check("a real trader can't be shot dead, and nobody stays away for it", not t.is_down() and is_equal_approx(t.hp, t.max_hp) and st["no_trader"] == 0 and game.bags.is_empty(), [t.hp, st["no_trader"]])
+	check("  ... and you're told not to", game.hud._msgs.any(func(m: Array) -> bool: return str(m[0]).begins_with("DON'T SHOOT")), game.hud._msgs)
 	clear_foes()
 	for b: int in game.bags.keys():
 		game.bags.erase(b)

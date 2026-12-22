@@ -42,6 +42,10 @@ func run() -> void:
 	await wait(1.5)
 	game._raise(pal)
 	var xp0: int = game.vit[pal]["xp"]
+	for k: String in ["shade", "howler", "spitter"]:          # (the friend must see the newer kinds as what they are)
+		var odd: Node3D = game.spawn_foe(k, Vector3(60 + 4 * GD.MONSTER_ORDER.find(k), 0, -60))
+		odd.mode = Monster.STUN
+		odd.stun_t = 99.0
 	game.spawn_foe("crawler", Vector3(0, 0, -40)).take_hit(500.0, 0.0, Vector3.ZERO, game.multiplayer.get_unique_id())
 	check("you kill a monster: all the experience for you, half for them", game.my()["xp"] == 15 and game.vit[pal]["xp"] - xp0 == 8, [game.my()["xp"], game.vit[pal]["xp"] - xp0])
 	game.st["cave"] = true

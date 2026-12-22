@@ -14,6 +14,7 @@ const MAX_SPLATS := 90
 const MAX_BODIES := 9
 const MAX_BEASTS := 12
 const Model := preload("res://scripts/game/monster_model.gd")
+const GD_ := preload("res://scripts/data/game_data.gd")
 const FLESH := Color(0.4, 0.03, 0.03)
 const BONE := Color(0.78, 0.72, 0.58)
 
@@ -216,7 +217,8 @@ func tear(at: Vector3, yaw: float, style: int, who: Dictionary, key := "", with_
 func beast(kind: String, at: Vector3, yaw: float, style: int) -> void:
 	if not Settings.gore:
 		return
-	var size: float = {"stalker": 1.0, "crawler": 0.6, "brute": 1.7}.get(kind, 1.0)
+	var size: float = {"stalker": 1.0, "crawler": 0.6, "brute": 1.7, "shade": 1.1, "howler": 0.9, "spitter": 0.9}.get(kind, 1.0)
+	var frame: String = GD_.FRAME.get(kind, kind)
 	var root := Node3D.new()
 	add_child(root)
 	var floor_y := _floor(at)
@@ -260,11 +262,11 @@ func beast(kind: String, at: Vector3, yaw: float, style: int) -> void:
 		hole.material_override = _hole_mat()
 		hole.scale = Vector3(1.0, 1.3, 0.3)
 		chest.add_child(hole)
-		hole.position = Vector3(randf_range(-0.14, 0.14), randf_range(0.15, 0.7), -randf_range(0.12, 0.2)) * size if kind != "crawler" \
+		hole.position = Vector3(randf_range(-0.14, 0.14), randf_range(0.15, 0.7), -randf_range(0.12, 0.2)) * size if frame != "crawler" \
 			else Vector3(randf_range(-0.15, 0.15), 0.16, randf_range(-0.3, 0.3))
 	if style == 2:
-		var off: Array = ["head", "armL", "armR", "legL"] if kind != "crawler" else ["head", "leg0", "leg3"]
-		if kind == "brute":
+		var off: Array = ["head", "armL", "armR", "legL"] if frame != "crawler" else ["head", "leg0", "leg3"]
+		if frame == "brute":
 			off = ["head", "armR", "legL"]
 		for key: String in off:
 			if p.has(key):
@@ -272,17 +274,17 @@ func beast(kind: String, at: Vector3, yaw: float, style: int) -> void:
 		for i in 2:
 			var g := Guts.new()
 			root.add_child(g)
-			g.start(chest, Vector3(0.05 * i - 0.02, 0.3 * size if kind != "crawler" else 0.05, -0.12 * size), null, Vector3.ZERO, floor_y, 28 - 8 * i)
+			g.start(chest, Vector3(0.05 * i - 0.02, 0.3 * size if frame != "crawler" else 0.05, -0.12 * size), null, Vector3.ZERO, floor_y, 28 - 8 * i)
 		for i in 4:
 			_chunk(root, at + Vector3(0, 0.9 * size, 0))
-	elif randf() < 0.4 and kind != "crawler":
+	elif randf() < 0.4 and frame != "crawler":
 		var g := Guts.new()
 		root.add_child(g)
 		g.start(chest, Vector3(0, 0.3 * size, -0.14 * size), null, Vector3.ZERO, floor_y, 20)
 	# and down it goes: onto its back or its face (the crawler rolls over)
 	var tw: Tween = root.create_tween()          # (the body's own: it stops if the body is cleared away)
 	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	if kind == "crawler":
+	if frame == "crawler":
 		var side := -1.0 if randf() < 0.5 else 1.0
 		tw.tween_property(m, "rotation:z", side * 1.45, 0.35)
 		tw.parallel().tween_property(m, "position:y", -0.3, 0.35)

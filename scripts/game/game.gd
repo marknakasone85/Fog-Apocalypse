@@ -41,9 +41,10 @@ var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DO
 	"fog": 0.0, "food": 4, "water": 4, "scrap": 6, "masks": 1, "medikits": 2, "vision": 1, "raid": 0, "over": false,
 	"intel": 0, "cave": false, "boss": -1.0, "mother": true, "log": false, "won": false, "kills": 0, "raiders": 0, "revives": 0,
 	"mods": {}, "flamer": false, "plasma": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0,
-	"cars": {}, "seen": {}, "pump": 4, "papers": {}}
+	"cars": {}, "seen": {}, "pump": 4, "papers": {}, "met": {}}
 var density := 0.05
 var paused_by_me := false
+var _flares: Array = []         # [where, until (game time)]: light that stops a pale one
 var _shared := false            # the hit being dealt right now is nobody's in particular (see reward())
 
 var _ready_peers := {}          # friends whose game has loaded
@@ -584,7 +585,7 @@ func _morning() -> void:
 		if f is Monster and not f.cave:
 			n += 1
 			f.angry_t = 0.0
-			if n > keep or f.global_position.length() < 30.0:
+			if n > keep or f.global_position.length() < 30.0 or f.kind == "shade":          # (the pale ones never stay for daylight)
 				f.go_home()
 			elif f.mode != Monster.MELT:
 				f.mode = Monster.CALM
@@ -799,15 +800,83 @@ func _spawn_monster(night: bool) -> void:
 		at = wander_point(at, 5.0)
 		if nearest_person(at, 26.0) == null and not Bunker.inside(at):
 			break
-	spawn_foe(pick_kind(), at)
+	spawn_foe(pick_kind(night), at)
 
 
-func pick_kind() -> String:
+## What turns up. The pale ones only come at night; the newer kinds from the second day, a few more each day.
+func pick_kind(night := false) -> String:
 	var day: int = st["day"]
 	var r := randf()
 	if day >= 3 and r < minf(0.05 + 0.025 * day, 0.2):
 		return "brute"
+	if day >= 2:
+		var odd := minf(0.05 + 0.015 * day, 0.12)          # each of the three, so at most about a third of them
+		var q := randf()
+		if night and q < odd:
+			return "shade"
+		if q < odd * 2.0:
+			return "spitter"
+		if q < odd * 3.0:
+			return "howler"
 	return "crawler" if r > 0.62 else "stalker"
+
+
+## Is there light on this spot: somebody's torch, headlights, a lamp, a flare, a fire? (What stops a pale one.)
+func lit(at: Vector3) -> bool:
+	for p: Player in people():
+		if not p.torch_on():
+			continue
+		var eye := p.global_position + Vector3(0, 1.5, 0)
+		var to := at - eye
+		var dist := to.length()
+		if dist < GD.TORCH_REACH and (dist < 1.5 or to.dot(p.aim_dir()) / dist > GD.TORCH_CONE) and clear_line(eye, at):
+			return true
+	for id: int in traps:
+		if traps[id]["kind"] == "lamp" and (traps[id]["pos"] as Vector3).distance_to(at) < GD.LAMP_REACH:
+			return true
+	for i in range(_flares.size() - 1, -1, -1):
+		if _flares[i][1] < _time:
+			_flares.remove_at(i)
+		elif (_flares[i][0] as Vector3).distance_to(at) < GD.LAMP_REACH:
+			return true
+	for id: int in fires:
+		if (fires[id]["pos"] as Vector3).distance_to(at) < GD.LAMP_REACH:
+			return true
+	for c: int in st["cars"]:
+		var i: Dictionary = st["cars"][c]
+		if i["lights"] and (cars[c] as Car).driver() != 0:
+			var to: Vector3 = at - i["pos"]
+			var dist := to.length()
+			if dist < GD.TORCH_REACH + 8.0 and dist > 0.1 and to.dot(Vector3(-sin(i["yaw"]), 0, -cos(i["yaw"]))) / dist > 0.8:
+				return true
+	return false
+
+
+## A howler has called: everything near comes running, and at night a couple more come out of the fog.
+func howled(m: Monster) -> void:
+	var n := 0
+	for o: Foe in foes_near(m.global_position, GD.HOWL_HEARD):
+		if o is Monster and o != m and not o.cave == not m.cave:
+			n += 1
+			if o.mode in [Monster.CALM, Monster.WARN]:
+				o.provoke(m.global_position)
+				o.angry_t = 45.0
+	if is_night() and not m.cave and not Settings.has_arg("no-foes"):
+		var all := 0
+		for uid: int in foes:
+			if foes[uid] is Monster and not foes[uid].cave:
+				all += 1
+		for i in 2:
+			if all + i < GD.night_monsters(st["day"], vit.size(), GD.DIFFICULTY[Net.cfg["difficulty"]]["many"]) + 3:
+				var a := randf() * TAU
+				spawn_foe("crawler", wander_point(m.global_position + Vector3(cos(a), 0, sin(a)) * 14.0, 5.0))
+
+
+## The first time anybody meets one of the newer kinds: what it is and what to do about it.
+func meet(kind: String) -> void:
+	if GD.MET.has(kind) and not st["met"].has(kind):
+		st["met"][kind] = true
+		tell("msg", [GD.MET[kind][0] + "  " + GD.MET[kind][1], "warn"])
 
 
 func spawn_foe(kind: String, at: Vector3) -> Foe:          # (tests use this too)
@@ -1011,16 +1080,11 @@ func trader_turns(t: Trader) -> void:
 		spawn_foe("raider", Vector3(-24.0 - 3.0 * i, 0.1, World.ROAD_Z + i))
 
 
+## Only the one without a lantern can be killed (a real trader can't be hurt: trader.take_hit).
 func trader_killed(t: Trader, by: int) -> void:
-	if t.fake:
-		drop_bag(t.global_position, {"mil": randi_range(3, 9), "scrap": 3, "intel": 1})
-		tell("msg", ["That was no trader. Good shot.", "good"])
-		reward("fake", "Raider at the window", by)
-		return
-	drop_bag(t.global_position, {"mil": randi_range(8, 16), "food": 2, "water": 2, "medikit": 1, "flare": 3})
-	if by > 0:
-		st["no_trader"] = st["day"] + 5
-		tell("msg", ["You killed a trader. Word gets around: nobody will come for days.", "warn"])
+	drop_bag(t.global_position, {"mil": randi_range(3, 9), "scrap": 3, "intel": 1})
+	tell("msg", ["That was no trader. Good shot.", "good"])
+	reward("fake", "Raider at the window", by)
 
 
 func trader_here(p: Player) -> bool:
@@ -1337,7 +1401,7 @@ func _fill_cave() -> void:
 	for at: Vector3 in Cave.EGGS:
 		spawn_foe("egg", at)
 	for i in Cave.GUARDS.size():
-		var m := spawn_foe(["stalker", "stalker", "crawler", "stalker", "brute"][i], Cave.GUARDS[i]) as Monster
+		var m := spawn_foe(["stalker", "shade", "crawler", "stalker", "brute"][i], Cave.GUARDS[i]) as Monster
 		m.cave = true
 		m.home = Cave.GUARDS[i]
 		m.rest = 999.0
@@ -1376,9 +1440,9 @@ func _run_cave(delta: float) -> void:
 		if d[0] <= 0.0:
 			_dangers.remove_at(i)
 			for p: Node3D in people():
-				if Vector2(p.global_position.x - d[1].x, p.global_position.z - d[1].z).length() < float(d[2]) + 0.2:
-					hurt_person(p, d[3], Cave.THRONE, "the Mother", 2 if d[4] == "slam" else 1)
-			sound("squelch" if d[4] == "spit" else "monster_slam", d[1], 0.0, 1.0)
+				if Vector2(p.global_position.x - d[1].x, p.global_position.z - d[1].z).length() < float(d[2]) + 0.2 and absf(p.global_position.y - d[1].y) < 2.5:
+					hurt_person(p, d[3], d[6], d[5], 2 if d[4] == "slam" else 1)
+			sound("squelch" if d[4] in ["spit", "acid"] else "monster_slam", d[1], 0.0, 1.0)
 	for id: int in fires.keys():
 		var f: Dictionary = fires[id]
 		f["t"] -= delta
@@ -1399,9 +1463,9 @@ func _run_cave(delta: float) -> void:
 
 
 ## The Mother is about to hit this spot: everybody sees the red ring.
-func danger(at: Vector3, r: float, time: float, dmg: float, kind: String) -> void:
-	_dangers.append([time, Vector3(at.x, 0, at.z), r, dmg, kind])
-	tell("danger", [Vector3(at.x, 0.05, at.z), r, time, kind])
+func danger(at: Vector3, r: float, time: float, dmg: float, kind: String, by := "the Mother", from := Cave.THRONE) -> void:
+	_dangers.append([time, Vector3(at.x, at.y, at.z), r, dmg, kind, by, from])
+	tell("danger", [Vector3(at.x, at.y + 0.05, at.z), r, time, kind])
 
 
 ## She screams: more of them come, and her chest opens.
@@ -1480,6 +1544,7 @@ func _throw(from: Vector3, dir: Vector3, what := "fire") -> void:
 func _land(id: int, at: Vector3, what: String) -> void:
 	if what == "flare":
 		tell("lit", [at])
+		_flares.append([at, _time + GD.FLARE_TIME])
 		return
 	fires[id] = {"pos": at, "t": GD.FIRE_TIME}
 	tell("burn", [at, id])
@@ -2349,6 +2414,7 @@ func _ev(what: String, a: Array) -> void:
 			if cars.has(a[0]):
 				(cars[a[0]] as Car).fired(a[1])
 		"danger": fx.danger(a[0], a[1], a[2], a[3])
+		"spit": fx.spit(a[0], a[1], a[2])
 		"bottle": fx.bottle(a[0], a[1], a[2], a[3])
 		"lit": fx.flare(a[0], GD.FLARE_TIME)
 		"ping": hud.ping(a[0], a[1])

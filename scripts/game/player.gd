@@ -976,7 +976,8 @@ func _describe(v: Dictionary) -> void:
 			else:
 				text = "%s: broken down (%d%%, it runs at %d%%)" % [nm, pc, int(V.DRIVES_AT)]
 			if pc < 99:
-				long = "fix it with scrap (%d in your pack)" % v["pack"]["scrap"]
+				var need: int = V.scrap_to_run(i["kind"], i["hp"] / full * 100.0)
+				long = ("fix it: %d scrap gets it running (%d in your pack)" % [need, v["pack"]["scrap"]]) if not i["run"] else "fix it with scrap (%d in your pack)" % v["pack"]["scrap"]
 		"boot":
 			var i: Dictionary = s["cars"][target["arg"]]
 			var n: int = game.boot_count(i)
@@ -1046,7 +1047,7 @@ func _use_button(delta: float) -> void:
 					hold = clampf(i["hp"] / float(V.stat(i["kind"], i["ups"])["hp"]), 0.02, 1.0)
 					_tick -= delta
 					if _tick <= 0.0 and hold < 0.995:
-						_tick = 0.4
+						_tick = V.FIX_EVERY
 						game.do("carfix", _use_on["arg"])
 			"boot":
 				hold = clampf((_use_t - 0.2) / 0.9, 0.0, 1.0)
@@ -1116,6 +1117,21 @@ func on_hurt(dmg: float, _from: Vector3) -> void:
 	blood = minf(1.0, blood + dmg * 0.02)
 
 
+## Is their torch shining? (The host asks, for the pale ones.)
+func torch_on() -> bool:
+	return (light_on and battery > 0.0) if mine else _flags & 4 != 0
+
+
+## The way they're looking.
+func aim_dir() -> Vector3:
+	var y := yaw
+	var x := pitch
+	if not mine and _net.size() == NET_SIZE:
+		y = _net[3]
+		x = _net[4]
+	return Vector3(-sin(y) * cos(x), sin(x), -cos(y) * cos(x))
+
+
 func shake(x: float) -> void:
 	_shake = maxf(_shake, x)
 
@@ -1124,7 +1140,7 @@ func shake(x: float) -> void:
 func to_net() -> PackedFloat32Array:
 	if not mine:
 		return _net if _net.size() == NET_SIZE else PackedFloat32Array([global_position.x, global_position.y, global_position.z, 0, 0, 0, 0, 0, 0])
-	var f := (1 if crouched else 0) | (4 if light_on else 0) | (8 if _fired > 0.15 else 0) | (16 if not is_on_floor() else 0)
+	var f := (1 if crouched else 0) | (4 if light_on and battery > 0.0 else 0) | (8 if _fired > 0.15 else 0) | (16 if not is_on_floor() else 0)
 	return PackedFloat32Array([global_position.x, global_position.y, global_position.z, yaw, pitch, moving.x, moving.z, f, GD.GUN_ORDER.find(gun())])
 
 

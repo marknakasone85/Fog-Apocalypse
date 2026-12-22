@@ -328,6 +328,9 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 		return ["FIND THE MOTHER", "Shoot or burn the eggs before you get close", Ui.AMBER, Cave.THRONE]
 	if s["raid"] > 0:
 		return ["RAIDERS!", "Shoot them before they get to your food", Ui.RED]
+	var odd := _odd_one(me, ins)
+	if not odd.is_empty():
+		return odd
 	if game.is_night():
 		if not ins and me.riding != 0:
 			return ["DRIVE HOME!", "They're hunting you. Run them over on the way. Follow the yellow marker.", Ui.RED, home]
@@ -409,6 +412,27 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 	if near == "":
 		return ["SEARCH FOR FOOD AND WATER", "Everything's been searched. More turns up each morning.", Ui.INK]
 	return ["SEARCH FOR FOOD AND WATER", "%s is the nearest" % near, Ui.INK, at]
+
+
+## One of the newer monsters hunting close by: what to do about it (the howler first, it's the one to shoot).
+func _odd_one(me: Node3D, ins: bool) -> Array:
+	var best: Array = []
+	var rank := 9
+	for uid: int in game.foes:
+		var f: Node3D = game.foes[uid]
+		if not GD.MET.has(f.kind) or f.mode != 2 or f.is_down():
+			continue
+		var d: float = f.global_position.distance_to(me.global_position)
+		if f.kind == "howler" and d < 40.0 and rank > 0:
+			rank = 0
+			best = ["KILL THE HOWLER FIRST", "It's calling the others", Ui.RED, f.global_position]
+		elif f.kind == "shade" and d < (12.0 if ins else 22.0) and rank > 1:
+			rank = 1
+			best = ["A PALE ONE!", "It only moves in the dark: keep your torch (F) on it. Thermal can't see it.", Ui.RED]
+		elif f.kind == "spitter" and d < 28.0 and not ins and rank > 2:
+			rank = 2
+			best = ["A SPITTER!", "Step out of the green ring. Wipe your mask with Z.", Ui.RED, f.global_position]
+	return best
 
 
 ## Where a thing in the bunker is (the first one of that kind you can press E on).
@@ -789,7 +813,7 @@ func scanned() -> Array:
 		var f: Node3D = game.foes[uid]
 		if f.kind == "egg" or f.is_down():
 			continue
-		var near := f.global_position.distance_to(here) <= GD.SCAN_RANGE
+		var near: bool = f.global_position.distance_to(here) <= GD.SCAN_RANGE and f.kind != "shade"      # (a pale one is cold: only a motion sensor finds it)
 		if not near and f.speed_now >= 0.35:
 			near = sensors.any(func(at: Vector3) -> bool: return f.global_position.distance_to(at) <= GD.SENSOR_RANGE)
 		if near:

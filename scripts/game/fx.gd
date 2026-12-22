@@ -146,6 +146,33 @@ func danger(at: Vector3, r: float, time: float, kind: String) -> void:
 	tw.tween_callback(mi.queue_free)
 
 
+## A spitter's spit, on its way: a glowing green blob in an arc.
+func spit(from: Vector3, to: Vector3, time: float) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.32
+	sm.radial_segments = 8
+	sm.rings = 4
+	mi.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.5, 0.9, 0.15)
+	m.emission_enabled = true
+	m.emission = Color(0.4, 0.95, 0.1)
+	m.emission_energy_multiplier = 2.5
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = from
+	var tw := mi.create_tween()
+	tw.tween_method(_spit_fly.bind(mi, from, to), 0.0, 1.0, maxf(time, 0.05))
+	tw.tween_callback(mi.queue_free)
+
+
+func _spit_fly(k: float, mi: Node3D, from: Vector3, to: Vector3) -> void:
+	mi.global_position = from.lerp(to, k) + Vector3(0, 4.0 * k * (1.0 - k) * (1.0 + from.distance_to(to) * 0.1), 0)
+
+
 func _hit_ground(at: Vector3, kind: String) -> void:
 	impact(at, Vector3.UP, "dust")
 	flash(at + Vector3(0, 0.5, 0), Color(1.0, 0.3, 0.1) if kind == "slam" else Color(0.5, 1.0, 0.2), 4.0, 6.0)

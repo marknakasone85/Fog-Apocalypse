@@ -54,6 +54,11 @@ func run() -> void:
 	check("and put back together", await until(func() -> bool: return not game.my()["dead"] and me.torn_shown == 0, 6.0) >= 0.0)
 	check("the cave's open for you too, with the Mother in it", await until(func() -> bool: return game.world.cave.plug == null and game.foes.values().any(func(f: Node) -> bool: return f.kind == "mother"), 6.0) >= 0.0)
 	check("the lab opens", await until(func() -> bool: return game.world.cave.curtain == null, 6.0) >= 0.0)
+	var kinds := {}
+	for f: Node3D in game.foes.values():
+		if GD.MONSTERS.has(f.kind):
+			kinds[f.kind] = f.model != null and f.model.get_meta("parts")["look"] == f.kind
+	check("the newer monsters are what they are on your computer too", kinds.get("shade", false) and kinds.get("howler", false) and kinds.get("spitter", false), kinds)
 	check("the host's kill gave you experience too", await until(func() -> bool: return int(game.my().get("xp", 0)) >= 8, 6.0) >= 0.0, game.my().get("xp", 0))
 	check("you see the ending", await until(func() -> bool: return game.has_node("Finale") and game.get_node("Finale").cam != null, 8.0) >= 0.0)
 	await wait(2.0)

@@ -7,23 +7,23 @@ extends RefCounted
 ## air (you can breathe inside without a mask), seats: [kind, where, open]. Forward is -z.
 const ALL := {
 	"golf": {"name": "Golf Cart", "info": "Slow, small and electric: monsters don't hear it. Charges itself at the bunker.", "speed": 9.5, "pull": 4.5, "turn": 1.5, "grip": 7.0,
-		"half": Vector2(0.65, 1.25), "tall": 1.8, "hp": 160.0, "fix": 12.0, "thirst": 0.035, "tank": 0.0, "ram": 0.45, "rough": 0.8, "hold": 14, "noise": 0.0, "engine": "turret", "pitch": 0.8,
+		"half": Vector2(0.65, 1.25), "tall": 1.8, "hp": 160.0, "fix": 25.0, "thirst": 0.035, "tank": 0.0, "ram": 0.45, "rough": 0.8, "hold": 14, "noise": 0.0, "engine": "turret", "pitch": 0.8,
 		"seats": [["drive", Vector3(-0.28, 0.62, -0.1), true], ["ride", Vector3(0.28, 0.62, -0.1), true], ["ride", Vector3(-0.28, 0.62, 0.62), true], ["ride", Vector3(0.28, 0.62, 0.62), true]],
 		"mount": Vector3(0.0, 1.86, 0.2), "gun_seat": 1, "wheel": 0.24, "fits": ["ram", "engine", "lights", "mount"]},
 	"atv": {"name": "Quad Bike", "info": "Very quick, goes anywhere, and no protection at all.", "speed": 18.0, "pull": 9.0, "turn": 1.7, "grip": 8.0,
-		"half": Vector2(0.6, 1.0), "tall": 1.2, "hp": 180.0, "fix": 12.0, "thirst": 0.034, "tank": 60.0, "ram": 0.55, "rough": 0.95, "hold": 8, "noise": 34.0, "engine": "jeep", "pitch": 1.35,
+		"half": Vector2(0.6, 1.0), "tall": 1.2, "hp": 180.0, "fix": 25.0, "thirst": 0.034, "tank": 60.0, "ram": 0.55, "rough": 0.95, "hold": 8, "noise": 34.0, "engine": "jeep", "pitch": 1.35,
 		"seats": [["drive", Vector3(0, 0.72, 0.05), true], ["ride", Vector3(0, 0.8, 0.55), true]],
 		"mount": Vector3(0.0, 1.02, -0.62), "gun_seat": 0, "wheel": 0.3, "fits": ["ram", "engine", "lights", "mount", "tank"]},
 	"car": {"name": "Old Car", "info": "Four seats, windows you can shoot out of, and room in the back.", "speed": 19.0, "pull": 6.5, "turn": 1.1, "grip": 7.5,
-		"half": Vector2(0.88, 2.15), "tall": 1.5, "hp": 420.0, "fix": 8.0, "thirst": 0.042, "tank": 45.0, "ram": 1.0, "rough": 0.68, "hold": 26, "noise": 36.0, "engine": "jeep", "pitch": 1.0,
+		"half": Vector2(0.88, 2.15), "tall": 1.5, "hp": 420.0, "fix": 16.0, "thirst": 0.042, "tank": 45.0, "ram": 1.0, "rough": 0.68, "hold": 26, "noise": 36.0, "engine": "jeep", "pitch": 1.0,
 		"seats": [["drive", Vector3(-0.38, 0.5, 0.0), true], ["ride", Vector3(0.38, 0.5, 0.0), true], ["ride", Vector3(-0.38, 0.52, 0.85), true], ["ride", Vector3(0.38, 0.52, 0.85), true]],
 		"mount": Vector3(0.0, 1.5, 0.75), "gun_seat": 2, "wheel": 0.33, "fits": ["ram", "plates", "engine", "lights", "tank", "seal", "mount"]},
 	"humvee": {"name": "Humvee", "info": "Army steel with a heavy machine gun on the roof.", "speed": 17.5, "pull": 6.0, "turn": 1.0, "grip": 7.5,
-		"half": Vector2(1.08, 2.4), "tall": 1.9, "hp": 800.0, "fix": 5.5, "thirst": 0.052, "tank": 40.0, "ram": 1.6, "rough": 0.9, "hold": 32, "noise": 40.0, "engine": "jeep", "pitch": 0.85, "closed": true,
+		"half": Vector2(1.08, 2.4), "tall": 1.9, "hp": 800.0, "fix": 12.0, "thirst": 0.052, "tank": 40.0, "ram": 1.6, "rough": 0.9, "hold": 32, "noise": 40.0, "engine": "jeep", "pitch": 0.85, "closed": true,
 		"seats": [["drive", Vector3(-0.45, 0.75, -0.1), false], ["gun", Vector3(0, 1.35, 0.35), true], ["ride", Vector3(0.45, 0.75, -0.1), false], ["ride", Vector3(0.45, 0.75, 0.6), false]],
 		"mount": Vector3(0, 1.95, 0.3), "gun_seat": 1, "wheel": 0.45, "fits": ["ram", "plates", "engine", "lights", "tank", "seal", "nade"]},
 	"truck": {"name": "The Ark", "info": "An eight-wheeled armoured truck. Slow to fix and thirsty, but nothing out there can stop it. Sealed: no mask needed inside.", "speed": 13.5, "pull": 4.2, "turn": 0.75, "grip": 7.0,
-		"half": Vector2(1.45, 3.8), "tall": 2.3, "hp": 1900.0, "fix": 3.2, "thirst": 0.07, "tank": 30.0, "ram": 2.8, "rough": 0.85, "hold": 70, "noise": 48.0, "engine": "wheeled", "pitch": 0.9, "closed": true, "air": true,
+		"half": Vector2(1.45, 3.8), "tall": 2.3, "hp": 1900.0, "fix": 8.0, "thirst": 0.07, "tank": 30.0, "ram": 2.8, "rough": 0.85, "hold": 70, "noise": 48.0, "engine": "wheeled", "pitch": 0.9, "closed": true, "air": true,
 		"seats": [["drive", Vector3(-0.6, 1.0, -1.8), false], ["gun", Vector3(0, 1.6, 0.45), true], ["ride", Vector3(0.6, 1.0, -1.0), false], ["ride", Vector3(0.6, 1.0, 1.4), false]],
 		"mount": Vector3(0, 2.25, 0.4), "gun_seat": 1, "wheel": 0.6, "fits": ["ram", "plates", "engine", "lights", "tank", "nade"]},
 }
@@ -33,6 +33,12 @@ const ORDER := ["golf", "atv", "car", "humvee", "truck"]
 const FOUND := [["golf", Vector2(-149, 108), 0.4, 70.0, 80.0], ["atv", Vector2(27, -41), 2.2, 55.0, 45.0], ["car", Vector2(-38, -14), 1.7, 12.0, 30.0],
 	["humvee", Vector2(160, -58), 0.2, 8.0, 35.0], ["truck", Vector2(160, -194), 3.0, 4.0, 25.0]]
 const DRIVES_AT := 35.0           # health % it needs before the engine will start
+const FIX_EVERY := 0.2            # seconds between pieces of scrap while you hold E
+
+
+## Pieces of scrap it still takes before the engine starts.
+static func scrap_to_run(kind: String, hp_pc: float) -> int:
+	return maxi(0, ceili((DRIVES_AT - hp_pc) / float(ALL[kind]["fix"])))
 
 ## The guns on the vehicles.
 const GUNS := {

@@ -97,3 +97,106 @@ func run() -> void:
 	check("your experience comes back with you (a save, or joining again)", back["xp"] == 700, back["xp"])
 	v["xp"] = 0
 	clear_foes()
+	await odd_ones(v, me_id)
+
+
+## The three newer kinds: the pale one, the howler and the spitter.
+func odd_ones(v: Dictionary, me_id: int) -> void:
+	var me: Node3D = game.me
+	fresh()
+	# what turns up, and when
+	var seen := {}
+	game.st["day"] = 1
+	for i in 400:
+		seen[game.pick_kind(true)] = true
+	check("on the first day only the old three turn up", not seen.has("shade") and not seen.has("howler") and not seen.has("spitter"), seen.keys())
+	game.st["day"] = 6
+	seen = {}
+	for i in 600:
+		seen[game.pick_kind(false)] = true
+	check("later, by day: howlers and spitters too, never a pale one", seen.has("howler") and seen.has("spitter") and not seen.has("shade"), seen.keys())
+	seen = {}
+	for i in 600:
+		seen[game.pick_kind(true)] = true
+	check("  ... and at night all six", seen.size() == 6, seen.keys())
+	game.st["day"] = 1
+	# the pale one and the light
+	game.st["hour"] = 23.0
+	put(Vector3(0, 0.05, 30))
+	var sh: Node3D = one("shade", Vector3(0, 0, 44))
+	sh.mode = Monster.HUNT
+	look_at(sh.global_position + Vector3(0, 1.6, 0))
+	me.light_on = true
+	me.battery = GD.BATTERY
+	await wait(0.3)
+	var was: Vector3 = sh.global_position
+	await wait(2.0)
+	check("a pale one in your torch doesn't move", sh.global_position.distance_to(was) < 0.2 and sh.flags & 2 != 0, sh.global_position.distance_to(was))
+	check("  ... and you're told what it is, once", game.st["met"].has("shade"), game.st["met"])
+	look_at(me.global_position + Vector3(0, 1.6, -10))          # look away
+	await wait(1.5)
+	check("look away and it comes", sh.global_position.distance_to(was) > 3.0, sh.global_position.distance_to(was))
+	me.light_on = false
+	look_at(sh.global_position + Vector3(0, 1.6, 0))
+	game._flares.append([sh.global_position + Vector3(2, 0, 0), game._time + 30.0])
+	await wait(0.3)
+	was = sh.global_position
+	await wait(1.2)
+	check("a flare stops it too", sh.global_position.distance_to(was) < 0.2, sh.global_position.distance_to(was))
+	game._flares.clear()
+	sh.mode = Monster.STUN
+	sh.stun_t = 99.0
+	var st2: Node3D = game.spawn_foe("stalker", sh.global_position + Vector3(3, 0, 0))
+	st2.mode = Monster.STUN
+	st2.stun_t = 99.0
+	var kinds: Array = game.hud.scanned().map(func(e: Array) -> String: return e[1])
+	check("the scanner finds the stalker, not the pale one", kinds == ["stalker"], kinds)
+	var lvl: int = game.st["vision"]
+	game.st["vision"] = GD.VISION.size() - 1
+	me.vision = 2
+	await wait(0.3)
+	check("  ... and neither does thermal", st2.hot and not sh.hot, [st2.hot, sh.hot])
+	me.vision = 0
+	game.st["vision"] = lvl
+	game._morning()
+	check("in the morning the pale ones go", sh.leaving)
+	game.st["day"] = 1
+	# the howler
+	clear_foes()
+	game.st["hour"] = 12.0
+	await wait(0.4)          # (the clock sees a new morning: let it, before anything is put down)
+	game.st["day"] = 1
+	fresh()
+	put(Vector3(0, 0.05, 30))
+	var ho: Node3D = game.spawn_foe("howler", Vector3(0, 0, 50))
+	var far: Node3D = game.spawn_foe("stalker", Vector3(30, 0, 60))
+	far.rest = 99.0
+	ho.provoke(me.global_position)
+	ho.angry_t = 99.0
+	check("a howler sees you: it stops and howls", await until(func() -> bool: return ho.flags & 2 != 0, 6.0) >= 0.0)
+	check("  ... and the others come running", await until(func() -> bool: return far.mode == Monster.HUNT, 5.0) >= 0.0, far.mode)
+	put(ho.global_position + (me.global_position - ho.global_position).normalized() * 6.0 + Vector3(0, 0.05, 0))
+	await wait(2.5)
+	check("get close and it backs off", ho.global_position.distance_to(me.global_position) > 6.5, ho.global_position.distance_to(me.global_position))
+	var a: Array = game.hud._advice(v, me)
+	check("the screen says to kill it first, and points at it", a[0] == "KILL THE HOWLER FIRST" and a.size() == 4, a)
+	# the spitter
+	clear_foes()
+	fresh()
+	put(Vector3(0, 0.05, 30))
+	var sp: Node3D = game.spawn_foe("spitter", Vector3(0, 0, 44))
+	sp.provoke(me.global_position)
+	sp.angry_t = 99.0
+	check("a spitter spits from where it stands", await until(func() -> bool: return not game._dangers.is_empty(), 6.0) >= 0.0 and sp.global_position.distance_to(me.global_position) > 8.0,
+		sp.global_position.distance_to(me.global_position))
+	check("stand in the ring and it burns, and smears your mask", await until(func() -> bool: return v["hp"] < 99.0, 2.0) >= 0.0 and me.blood > 0.1, [v["hp"], me.blood])
+	fresh()
+	v["glass"] = 100.0          # (the acid cracked the mask: a new one, or the fog gets in and spoils the next check)
+	check("  ... and the next one comes", await until(func() -> bool: return not game._dangers.is_empty(), 6.0) >= 0.0)
+	put(Vector3(6, 0.05, 30))
+	await wait(1.3)
+	check("step out of the ring and it misses", v["hp"] > 99.0 and game._dangers.is_empty(), v["hp"])
+	sp.take_hit(999.0, 0.0, me.global_position, me_id)
+	check("killing it pays 35 XP and 2 army rounds", str(game.hud._note[0]).begins_with("Spitter: +35 XP, bounty 2"), game.hud._note)
+	v["xp"] = 0
+	clear_foes()

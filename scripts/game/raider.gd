@@ -111,7 +111,7 @@ func _see() -> Node3D:
 			best = p
 	# and a monster that's after us, close by
 	for f: Node3D in game.foes_near(global_position, 15.0):
-		if f.kind in ["stalker", "crawler", "brute"] and f.mode == 2 and f.global_position.distance_to(global_position) < near * 0.7 and game.clear_line(eye_pos(), f.eye_pos()):
+		if GD.MONSTERS.has(f.kind) and f.mode == 2 and f.global_position.distance_to(global_position) < near * 0.7 and game.clear_line(eye_pos(), f.eye_pos()):
 			near = f.global_position.distance_to(global_position)
 			best = f
 	return best

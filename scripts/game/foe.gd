@@ -5,7 +5,7 @@ extends CharacterBody3D
 const GD := preload("res://scripts/data/game_data.gd")
 const Kit := preload("res://scripts/game/kit.gd")
 const Bunker := preload("res://scripts/game/bunker.gd")
-const KINDS := ["stalker", "crawler", "brute", "raider", "egg", "mother", "trader"]
+const KINDS := ["stalker", "crawler", "brute", "raider", "egg", "mother", "trader", "shade", "howler", "spitter"]      # (new ones at the END: the index is what's sent)
 
 var game: Node                  # game.gd
 var uid := 0

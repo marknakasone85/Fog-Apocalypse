@@ -6,6 +6,11 @@ extends RefCounted
 ## Their eyes say how they feel: white = calm, orange = getting angry, red = run.
 
 const Kit := preload("res://scripts/game/kit.gd")
+## The newer ones are built on the old bodies:
+##   shade (the Pale One): a stalker stretched thin, bone white, with holes where its eyes should be
+##   howler: a stooped stalker whose jaw hangs open over a throat like a bag
+##   spitter: a crawler half as big again, with a swollen green sack on its back
+const FRAME := {"shade": "stalker", "howler": "stalker", "spitter": "crawler"}
 const EYES := {"calm": Color(0.85, 0.92, 1.0), "warn": Color(1.0, 0.45, 0.05), "angry": Color(1.0, 0.04, 0.02), "scared": Color(0.35, 0.6, 1.0)}
 
 static var _meshes := {}
@@ -14,11 +19,13 @@ static var _meshes := {}
 static func build(kind: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Model"
-	var p := {"kind": kind, "t": randf() * 10.0, "phase": randf() * TAU, "eye": null}
-	match kind:
-		"stalker": _stalker(root, p)
-		"crawler": _crawler(root, p)
+	# kind: the body it's built on (how it moves); look: which monster it is
+	var p := {"kind": FRAME.get(kind, kind), "look": kind, "t": randf() * 10.0, "phase": randf() * TAU, "eye": null}
+	match p["kind"]:
+		"stalker": _stalker(root, p, kind)
+		"crawler": _crawler(root, p, kind)
 		_: _brute(root, p)
+	root.scale = {"shade": Vector3(0.88, 1.12, 0.88), "howler": Vector3(1.0, 0.88, 1.0), "spitter": Vector3(1.5, 1.5, 1.5)}.get(kind, Vector3.ONE)
 	root.set_meta("parts", p)
 	return root
 
@@ -76,14 +83,15 @@ static func _claws(b, at: Vector3, length: float, n: int, spread: float) -> void
 
 
 # ---------------------------------------------------------------- the three of them
-static func _stalker(root: Node3D, p: Dictionary) -> void:
-	var c := Color(0.25, 0.23, 0.2)
+static func _stalker(root: Node3D, p: Dictionary, look := "stalker") -> void:
+	var c: Color = {"shade": Color(0.78, 0.77, 0.72), "howler": Color(0.3, 0.19, 0.16)}.get(look, Color(0.25, 0.23, 0.2))
+	var k: String = {"shade": "sh", "howler": "ho"}.get(look, "st")
 	var hips := _joint(root, "Hips", Vector3(0, 1.18, 0))
-	_part(hips, "st_hips", func(b) -> void:
+	_part(hips, k + "_hips", func(b) -> void:
 		_hide(b, c)
 		b.sphere(Vector3.ZERO, 0.16, 10, 6, Vector3(1.0, 0.8, 0.8)))
 	var spine := _joint(hips, "Spine", Vector3(0, 0.06, 0))
-	_part(spine, "st_spine", func(b) -> void:
+	_part(spine, k + "_spine", func(b) -> void:
 		_hide(b, c)
 		b.cyl(Vector3.ZERO, Vector3(0, 0.36, -0.03), 0.06, 10, false, 0.1)
 		b.sphere(Vector3(0, 0.56, -0.04), 0.22, 12, 8, Vector3(0.95, 1.25, 0.62))
@@ -95,38 +103,49 @@ static func _stalker(root: Node3D, p: Dictionary) -> void:
 		_hide(b, c)
 		b.cyl(Vector3(0, 0.72, -0.05), Vector3(0, 0.92, -0.13), 0.06, 8, false, 0.05))
 	var head := _joint(spine, "Head", Vector3(0, 0.94, -0.15))
-	_part(head, "st_head", func(b) -> void:
+	_part(head, k + "_head", func(b) -> void:
 		_hide(b, c.lightened(0.06), 0.8)
 		b.sphere(Vector3(0, 0.12, 0.02), 0.15, 12, 8, Vector3(0.68, 1.3, 1.25))
+		if look == "shade":                        # no mouth, no eyes: two deep holes and a slit
+			b.raw(Color(0.01, 0.01, 0.01), 0.9)
+			for sx: float in [-1.0, 1.0]:
+				b.sphere(Vector3(sx * 0.052, 0.16, -0.13), 0.04, 8, 5, Vector3(1.0, 1.6, 0.5))
+			b.sphere(Vector3(0, -0.01, -0.125), 0.03, 8, 5, Vector3(0.5, 2.6, 0.5))
+			return
 		b.raw(Color(0.02, 0.01, 0.01), 0.3)
-		b.sphere(Vector3(0, -0.02, -0.1), 0.07, 10, 6, Vector3(0.9, 1.5, 0.6))
+		if look == "howler":                       # the jaw hangs open, over a throat like a bag
+			b.sphere(Vector3(0, -0.1, -0.1), 0.1, 10, 6, Vector3(0.95, 2.0, 0.7))
+			b.raw(Color(0.52, 0.22, 0.2), 0.4)
+			b.sphere(Vector3(0, -0.3, 0.0), 0.15, 10, 7, Vector3(1.0, 1.25, 1.0))
+		else:
+			b.sphere(Vector3(0, -0.02, -0.1), 0.07, 10, 6, Vector3(0.9, 1.5, 0.6))
 		b.raw(Color(0.62, 0.58, 0.46), 0.4)
 		for i in 6:
 			b.cyl(Vector3(-0.045 + i * 0.018, 0.045, -0.142), Vector3(-0.045 + i * 0.018, 0.012, -0.15), 0.006, 4, false, 0.001)
 			b.cyl(Vector3(-0.045 + i * 0.018, -0.05, -0.135), Vector3(-0.045 + i * 0.018, -0.02, -0.15), 0.006, 4, false, 0.001))
-	_eyes(head, p, [Vector3(-0.055, 0.14, -0.135), Vector3(0.055, 0.14, -0.135)], 0.021)
+	_eyes(head, p, [Vector3(-0.055, 0.14, -0.135), Vector3(0.055, 0.14, -0.135)], 0.021 if look != "shade" else 0.002)
 	for s: float in [-1.0, 1.0]:
 		var lr := "L" if s < 0.0 else "R"
 		var arm := _joint(spine, "Arm" + lr, Vector3(s * 0.25, 0.68, -0.04))
-		_part(arm, "st_arm", func(b) -> void:
+		_part(arm, k + "_arm", func(b) -> void:
 			_hide(b, c)
 			b.sphere(Vector3.ZERO, 0.055, 8, 5)
 			b.cyl(Vector3.ZERO, Vector3(0, -0.62, 0), 0.045, 8, false, 0.028))
 		var fore := _joint(arm, "Fore", Vector3(0, -0.62, 0))
-		_part(fore, "st_fore", func(b) -> void:
+		_part(fore, k + "_fore", func(b) -> void:
 			_hide(b, c)
 			b.sphere(Vector3.ZERO, 0.033, 7, 4)
 			b.cyl(Vector3.ZERO, Vector3(0, -0.62, -0.02), 0.034, 8, false, 0.022)
 			b.sphere(Vector3(0, -0.66, -0.02), 0.06, 8, 5, Vector3(1.0, 1.2, 0.6))
-			_claws(b, Vector3(0, -0.7, -0.02), 0.34, 4, 0.034))
+			_claws(b, Vector3(0, -0.7, -0.02), 0.34 if look != "shade" else 0.6, 4, 0.034))
 		p["arm" + lr] = arm
 		p["fore" + lr] = fore
 		var leg := _joint(hips, "Leg" + lr, Vector3(s * 0.11, -0.04, 0))
-		_part(leg, "st_leg", func(b) -> void:
+		_part(leg, k + "_leg", func(b) -> void:
 			_hide(b, c)
 			b.cyl(Vector3.ZERO, Vector3(0, -0.56, 0), 0.06, 8, false, 0.034))
 		var shin := _joint(leg, "Shin", Vector3(0, -0.56, 0))
-		_part(shin, "st_shin", func(b) -> void:
+		_part(shin, k + "_shin", func(b) -> void:
 			_hide(b, c)
 			b.sphere(Vector3.ZERO, 0.042, 7, 4)
 			b.cyl(Vector3.ZERO, Vector3(0, -0.52, 0.02), 0.038, 8, false, 0.024)
@@ -139,18 +158,24 @@ static func _stalker(root: Node3D, p: Dictionary) -> void:
 	p["hip_y"] = 1.18
 
 
-static func _crawler(root: Node3D, p: Dictionary) -> void:
-	var c := Color(0.2, 0.16, 0.14)
+static func _crawler(root: Node3D, p: Dictionary, look := "crawler") -> void:
+	var c: Color = Color(0.2, 0.16, 0.14) if look == "crawler" else Color(0.2, 0.25, 0.13)
+	var k: String = "cr" if look == "crawler" else "sp"
 	var hips := _joint(root, "Hips", Vector3(0, 0.52, 0))
-	_part(hips, "cr_body", func(b) -> void:
+	_part(hips, k + "_body", func(b) -> void:
 		_hide(b, c)
 		b.sphere(Vector3(0, 0.02, 0.28), 0.22, 12, 7, Vector3(1.0, 0.85, 1.5))
 		b.sphere(Vector3(0, 0.05, -0.22), 0.2, 12, 7, Vector3(1.15, 0.85, 1.2))
 		b.raw(Color(0.5, 0.42, 0.3), 0.5)
 		for i in 7:
-			b.cyl(Vector3(0, 0.2 + 0.02 * sin(i), -0.35 + i * 0.14), Vector3(0, 0.31 - 0.012 * i, -0.31 + i * 0.14), 0.022, 5, false, 0.003))
+			b.cyl(Vector3(0, 0.2 + 0.02 * sin(i), -0.35 + i * 0.14), Vector3(0, 0.31 - 0.012 * i, -0.31 + i * 0.14), 0.022, 5, false, 0.003)
+		if look == "spitter":                      # the sack on its back, and the boils round it
+			b.raw(Color(0.5, 0.68, 0.14), 0.25)
+			b.sphere(Vector3(0, 0.27, 0.16), 0.27, 12, 8, Vector3(1.0, 0.95, 1.25))
+			for i in 6:
+				b.sphere(Vector3(0.2 * cos(i * 1.1), 0.2 + 0.06 * sin(i * 2.0), 0.16 + 0.26 * sin(i * 1.1)), 0.07, 7, 5))
 	var head := _joint(hips, "Head", Vector3(0, 0.08, -0.46))
-	_part(head, "cr_head", func(b) -> void:
+	_part(head, k + "_head", func(b) -> void:
 		_hide(b, c.lightened(0.06), 0.8)
 		b.sphere(Vector3(0, 0, -0.06), 0.14, 10, 6, Vector3(1.0, 0.8, 1.3))
 		b.raw(Color(0.25, 0.03, 0.02), 0.3)
@@ -159,12 +184,15 @@ static func _crawler(root: Node3D, p: Dictionary) -> void:
 		for i in 7:
 			var x := (i - 3) * 0.026
 			b.cyl(Vector3(x, -0.035, -0.22 + absf(x) * 0.6), Vector3(x, -0.105, -0.23 + absf(x) * 0.6), 0.01, 4, false, 0.001))
-	_eyes(head, p, [Vector3(-0.07, 0.05, -0.2), Vector3(0.07, 0.05, -0.2), Vector3(-0.1, 0.0, -0.17), Vector3(0.1, 0.0, -0.17)], 0.018)
+	var at: Array = [Vector3(-0.07, 0.05, -0.2), Vector3(0.07, 0.05, -0.2), Vector3(-0.1, 0.0, -0.17), Vector3(0.1, 0.0, -0.17)]
+	if look == "spitter":
+		at += [Vector3(-0.035, 0.09, -0.19), Vector3(0.035, 0.09, -0.19)]
+	_eyes(head, p, at, 0.018)
 	var i := 0
 	for z: float in [-0.28, 0.34]:
 		for s: float in [-1.0, 1.0]:
 			var leg := _joint(hips, "Leg%d" % i, Vector3(s * 0.17, 0.02, z))
-			_part(leg, "cr_leg%d" % int(s), func(b) -> void:
+			_part(leg, k + "_leg%d" % int(s), func(b) -> void:
 				_hide(b, c)
 				b.cyl(Vector3.ZERO, Vector3(s * 0.3, 0.26, 0), 0.055, 7, false, 0.04)
 				b.sphere(Vector3(s * 0.3, 0.26, 0), 0.045, 7, 4)
@@ -258,6 +286,10 @@ static func animate(m: Node3D, st: Dictionary, delta: float) -> void:
 	em.set_shader_parameter("power", (1.0 if mood == "calm" else 1.5 + 0.4 * sin(t * 9.0)) * (1.0 - st["melt"]))
 	var hips: Node3D = p["hips"]
 	var head: Node3D = p["head"]
+	var pose: bool = st.get("pose", false)
+	if pose and p["look"] == "shade":          # light on it: it stops exactly as it was, mid-stride
+		p["t"] -= delta
+		return
 	var mv := clampf(speed / 1.2, 0.0, 1.0)
 	match p["kind"]:
 		"crawler":
@@ -294,6 +326,13 @@ static func animate(m: Node3D, st: Dictionary, delta: float) -> void:
 				(p["fore" + lr] as Node3D).rotation = Vector3(0.25 + 0.5 * float(angry) - 0.6 * sw, 0, 0)
 			# calm ones tilt their heads and stare
 			head.rotation = Vector3(0.35 if angry else 0.1, 0.3 * sin(t * 0.5) * (1.0 - mv), (0.45 * sin(t * 0.33)) if not angry else 0.1 * sin(t * 17.0))
+			if pose:                               # a howler calling: back arched, arms out, head thrown back and shaking
+				sp.rotation = Vector3(0.28, 0, 0)
+				head.rotation = Vector3(0.95, 0, 0.06 * sin(t * 31.0))
+				for lr: String in ["L", "R"]:
+					var s := -1.0 if lr == "L" else 1.0
+					(p["arm" + lr] as Node3D).rotation = Vector3(-0.3, 0, s * 0.85)
+					(p["fore" + lr] as Node3D).rotation = Vector3(0.5, 0, 0)
 
 
 static func _biped(p: Dictionary, mv: float, stride: float, splay: float, speed: float) -> void:

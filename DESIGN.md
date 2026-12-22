@@ -26,6 +26,7 @@ while building, to change freely.
 - **At night they're hostile** and hunt you. **(asked)**
 - *(filled in)* Their eyes tell you: white = calm, orange = getting angry, red = run.
 - *(filled in)* Three kinds: the Stalker (tall and thin), the Crawler (low and fast), the Brute (from night 3, breaks doors).
+  (0.7.0 adds three more: see "Three more monsters".)
 
 ## People
 - **Raiders** with guns come to **steal your loot**. You have to shoot them. **(asked)** *(filled in: they go for the
@@ -144,6 +145,21 @@ get this right")
 - Money: army rounds were already the money. The one who kills a monster gets a bounty: 1 round, 4 for a brute.
 - *(filled in)* Raiders already drop a bag, so no bounty for them. Hard mode is not made easier on purpose: at level
   10 you hit 45% harder, about what a second player adds.
+
+## Three more monsters, and quicker repairs (asked, 2026-12-22: "try more diverse monsters and see how scary you can make things. we have night vision, thermal and a flash light. repairing vehicles seems to take a while")
+- The old three stay as they are (the owner is happy with them). Each new one is built round one of the tools:
+  - **The Pale One** (torch): only at night. Bone white, no eyes, no voice. It only moves in the dark: a torch, a
+    lamp, a flare, a fire or headlights on it and it stops exactly as it was. Look away and it comes, fast. It is
+    cold, so thermal and the scanner can't see it (night vision and motion sensors can). One lives in the cave.
+  - **The Howler** (thermal, to pick it out far off): keeps out of reach and calls. By day every calm monster within
+    60 m comes running; at night a couple more come out of the fog. Kill it first: the yellow marker points at it.
+  - **The Spitter** (keep moving): stands off and spits acid at where you are going to be. A green ring shows where
+    it lands; out of the ring it misses. It burns, cracks and smears your mask (Z).
+- From day 2, a few more each day, never more than about a third of what turns up. The first time anybody meets one,
+  the screen says what it is and what to do.
+- A real trader can't be hurt (asked the same day: "I shoot anything that moves in the fog"); the fake one still can.
+- Repairs: each piece of scrap mends about twice as much and goes on twice as fast, and the prompt says how many
+  pieces get the engine started (the Ark: 4, was 10).
 
 ## Joining made easy (asked, 2026-12-21: "does anything from the goat war code session help?", then "Yes, drop the code")
 - No join code: friends click the bunker in the list and they're in. (The owner decided the same for Goat War Front:

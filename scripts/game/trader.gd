@@ -15,6 +15,7 @@ var _knock := 0.0
 var _down_t := 0.0
 var torn := 0
 var _shown := 0
+var _told := -99.0              # when we last said "don't shoot" (game time)
 
 
 func _init() -> void:
@@ -79,6 +80,12 @@ func think(delta: float) -> void:
 
 func take_hit(dmg: float, _scare: float, from: Vector3, by: int, rip := 0) -> void:
 	if mode == DOWN:
+		return
+	if not fake:          # a real trader can't be hurt (the owner shoots anything that moves in the fog): it bounces off his plates
+		if game._time - _told > 5.0:
+			_told = game._time
+			game.sound("bang", global_position + Vector3(0, 1.2, 0), -6.0, 1.8)
+			game.tell("msg", ["DON'T SHOOT! That's a trader: the one with the lantern.", "warn"])
 		return
 	hp -= dmg
 	game.tell("blood", [global_position + Vector3(0, 1.25, 0), (global_position - from).normalized(), clampf(dmg / 35.0, 0.3, 1.8), false])

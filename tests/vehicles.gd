@@ -50,6 +50,7 @@ func run() -> void:
 	look_at(game.cars[car].global_position + Vector3(0, 0.9, 0))
 	await wait(0.2)
 	check("you're told it's broken down", me.target.get("kind", "") == "car" and "broken" in str(me.target.get("text", "")), me.target.get("text", me.target))
+	check("  ... and how much scrap gets it going", "2 scrap gets it running" in str(me.target.get("long", "")), me.target)
 	pack["scrap"] = 0
 	game.do("carfix", car)
 	check("no scrap, no fixing", not i["run"])
@@ -57,7 +58,7 @@ func run() -> void:
 	Input.action_press("use")
 	var ran: float = await until(func() -> bool: return i["run"], 8.0)
 	Input.action_release("use")
-	check("hold E with scrap and it runs", ran > 0.5 and pack["scrap"] < 8, "%.1f s, %d scrap left" % [ran, pack["scrap"]])
+	check("hold E with scrap and it runs, in a second or two", ran > 0.3 and ran < 2.0 and pack["scrap"] >= 5, "%.1f s, %d scrap left" % [ran, pack["scrap"]])
 	await wait(0.2)
 	await tap("use")
 	check("E again and you're driving", me.riding == car and me.seat == 0)

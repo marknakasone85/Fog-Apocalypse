@@ -28,6 +28,12 @@ var _seen_mode := -1
 var _growl_t := 0.0
 var _hit_landed := true
 var _hit_what: Variant = null
+var lit_t := 0.0                # a pale one: light was on it this recently, so it doesn't move
+var pose_t := 0.0               # a howler: still howling for this long
+var howl_t := 3.0               # ... and until it may howl again
+var spit_t := 1.5               # a spitter: until it spits again
+var _spit_at := Vector3.ZERO
+var _met := false
 
 
 func _init() -> void:
@@ -44,6 +50,7 @@ func start(g: Node, id: int, k: String, at: Vector3, is_puppet: bool) -> void:
 	home = at
 	goal = at
 	role = randi() % 4 if k != "brute" else 0
+	howl_t = randf_range(1.5, 4.0)
 	if role == 3:
 		role = 0
 	yaw = randf() * TAU
@@ -64,10 +71,20 @@ func think(delta: float) -> void:
 			_land_hit()
 		if swing >= 1.0:
 			swing = 0.0
-	flags = (1 if swing > 0.0 else 0) | (8 if mode == STUN else 0) | end
+	flags = (1 if swing > 0.0 else 0) | (2 if lit_t > 0.0 or pose_t > 0.0 else 0) | (8 if mode == STUN else 0) | end
 	voice_t -= delta
 	if voice_t <= 0.0:
 		_voice()
+	if kind == "shade" and mode in [CALM, WARN, HUNT, LURED]:          # light on it: it doesn't move a muscle
+		lit_t -= delta
+		if game.lit(global_position + Vector3(0, height * 0.6, 0)):
+			if lit_t <= 0.0 and game.nearest_person(global_position, 30.0):
+				game.sound("hiss", eye_pos(), -4.0, 0.55)
+				_meet()
+			lit_t = 0.4
+		if lit_t > 0.0:
+			step(Vector3.ZERO, delta)
+			return
 	match mode:
 		CALM: _calm(delta)
 		WARN: _warn(delta)
@@ -158,6 +175,11 @@ func _voice() -> void:
 	voice_t = randf_range(3.0, 6.0)
 	if not mode in [CALM, HUNT] or not game.nearest_person(global_position, 46.0):
 		return
+	if kind == "shade":          # no voice: only something like breathing, when it's close
+		voice_t = randf_range(6.0, 12.0)
+		if mode == HUNT and game.nearest_person(global_position, 14.0):
+			game.sound("whisper", eye_pos(), 0.0, 0.7)
+		return
 	if mode == CALM:
 		# listening for you, or crying
 		voice_t = randf_range(11.0, 26.0)
@@ -176,7 +198,8 @@ func provoke(_from: Vector3) -> void:
 	if mode != HUNT and mode != FLEE:
 		mode = HUNT
 		voice_t = randf_range(5.0, 10.0)
-		game.sound("roar" if kind == "brute" else "shriek", eye_pos(), 2.0, _pitch() if kind != "brute" else 1.0)
+		if kind != "shade":
+			game.sound("roar" if kind == "brute" else "shriek", eye_pos(), 2.0, _pitch() if kind != "brute" else 1.0)
 
 
 func _hunt(delta: float) -> void:
@@ -208,12 +231,76 @@ func _hunt(delta: float) -> void:
 	var flat := Vector2(at.x - global_position.x, at.z - global_position.z).length()
 	var gap := absf(at.y - global_position.y)
 	var body: float = prey.girth() if prey.has_method("girth") else 0.0        # (they're sitting in something)
+	if flat < 30.0 and not prey.has_method("think"):
+		_meet()
+	if kind == "howler" and _howler(prey, at, flat, delta):
+		return
+	if kind == "spitter" and _spitter(prey, at, flat, delta):
+		return
 	if flat < float(d["reach"]) * 0.85 + body and gap < 2.4:
 		step(Vector3.ZERO, delta)
 		face(at - global_position, delta, 10.0)
 		_swing_at(prey)
 	else:
 		walk_to(at, d["run"] * (0.35 if swing > 0.0 else 1.0), delta)
+
+
+func _meet() -> void:
+	if not _met:
+		_met = true
+		game.meet(kind)
+
+
+## The howler: stops, throws its head back and calls the others; then keeps out of reach until it can call again.
+func _howler(prey: Node3D, at: Vector3, flat: float, delta: float) -> bool:
+	howl_t -= delta
+	if pose_t > 0.0:
+		pose_t -= delta
+		step(Vector3.ZERO, delta)
+		face(at - global_position, delta)
+		if pose_t <= 0.0:
+			game.howled(self)
+		return true
+	if prey.has_method("think"):          # (after a raider: just bite it)
+		return false
+	if howl_t <= 0.0 and flat < 45.0:
+		howl_t = GD.HOWL_EVERY * randf_range(0.85, 1.2)
+		pose_t = 2.6
+		game.sound("howl", eye_pos(), 6.0, 1.25)
+		return true
+	if flat < 8.0 and flat > float(d["reach"]) + 0.6:          # too close for its liking: back off
+		var away := global_position - at
+		away.y = 0.0
+		walk_to(global_position + away.normalized() * 8.0, d["run"], delta)
+		return true
+	if flat < 16.0 and flat >= 8.0:
+		step(Vector3.ZERO, delta)
+		face(at - global_position, delta)
+		return true
+	return false
+
+
+## The spitter: stands where it can see you and spits acid at where you're going to be.
+func _spitter(prey: Node3D, at: Vector3, flat: float, delta: float) -> bool:
+	spit_t -= delta
+	if swing > 0.0 and typeof(_hit_what) == TYPE_STRING and _hit_what == "spit":
+		step(Vector3.ZERO, delta)
+		face(at - global_position, delta, 9.0)
+		return true
+	if flat < float(GD.SPIT["near"]) or flat > float(GD.SPIT["far"]) or not game.clear_line(eye_pos(), at + Vector3(0, 1.2, 0)):
+		return false
+	step(Vector3.ZERO, delta)
+	face(at - global_position, delta, 9.0)
+	if spit_t <= 0.0 and swing <= 0.0:
+		spit_t = float(GD.SPIT["every"]) * randf_range(0.85, 1.2)
+		var lead: Vector3 = prey.get("moving") if prey.get("moving") != null else Vector3.ZERO
+		_spit_at = at + Vector3(lead.x, 0, lead.z) * 0.45
+		hit_t = d["every"]
+		swing = 0.01
+		_hit_landed = false
+		_hit_what = "spit"
+		game.sound("hiss", eye_pos(), 3.0, 0.7)
+	return true
 
 
 ## Everybody's inside and the door is shut: go for the door, or claw at a window.
@@ -266,6 +353,10 @@ func _land_hit() -> void:
 			game.hurt_door(d["door"], kind == "brute")
 			if kind != "brute" and randf() < 0.5:
 				game.sound("claw", Bunker.DOOR_POS, 0.0, _pitch())
+		elif _hit_what == "spit":
+			game.danger(_spit_at, GD.SPIT["wide"], GD.SPIT["time"], GD.SPIT["dmg"], "acid", "a Spitter", global_position)
+			game.tell("spit", [eye_pos(), _spit_at, GD.SPIT["time"]])
+			game.sound("squelch", eye_pos(), 0.0, 1.4)
 		elif _hit_what == "lure":
 			game.hurt_lure_near(global_position, 9.0 if kind != "brute" else 30.0)
 		else:
@@ -371,7 +462,12 @@ func is_down() -> bool:
 
 
 func _pitch() -> float:
-	return {"stalker": 1.0, "crawler": 1.45, "brute": 0.62}[kind] * (0.94 + fmod(uid * 0.037, 0.12))
+	return {"stalker": 1.0, "crawler": 1.45, "brute": 0.62, "shade": 0.8, "howler": 1.2, "spitter": 0.8}[kind] * (0.94 + fmod(uid * 0.037, 0.12))
+
+
+## The pale ones are cold: thermal doesn't see them.
+func set_hot(on: bool) -> void:
+	super(on and kind != "shade")
 
 
 # ---------------------------------------------------------------- showing it (everybody)
@@ -396,8 +492,8 @@ func show_me(delta: float) -> void:
 				game.gore.beast(kind, global_position, yaw, 2 if flags & 32 else 1)
 		else:
 			Model.set_melt(model, melt)
-	Model.animate(model, {"speed": speed_now, "mood": MOODS[mode], "attack": swing, "stun": flags & 8 != 0, "melt": melt}, delta)
+	Model.animate(model, {"speed": speed_now, "mood": MOODS[mode], "attack": swing, "stun": flags & 8 != 0, "melt": melt, "pose": flags & 2 != 0}, delta)
 	_growl_t -= delta
-	if _growl_t <= 0.0 and mode != MELT:
+	if _growl_t <= 0.0 and mode != MELT and kind != "shade":
 		_growl_t = randf_range(5.0, 18.0) if mode == CALM else randf_range(2.5, 7.0)
 		Sfx.play3d("growl" if mode != HUNT or randf() < 0.6 else "snarl", eye_pos(), -7.0 if mode == CALM else -1.0, _pitch())

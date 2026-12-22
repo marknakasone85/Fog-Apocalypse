@@ -71,6 +71,8 @@ On a Mac, press **Allow** when it asks about your local network (see [INSTALL.md
 
 ## Vehicles
 
+Six kinds of monster: the Stalker, the Crawler and the Brute, and from day 2 the Pale One (it only moves in the dark, and
+thermal can't see it), the Howler (it calls the others) and the Spitter (acid, from far off).
 Every kill gives experience and a bounty in army rounds: ten levels, each one hitting harder with more health.
 A little map with a scanner sits in the corner of the screen: buildings, roads, friends, and every living thing
 within 45 m (red is hunting you). A yellow diamond on the map, the compass and in the world shows where the thing

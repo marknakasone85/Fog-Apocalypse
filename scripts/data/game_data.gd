@@ -1,8 +1,8 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.6.0"
-const NET_VERSION := "fog-8"
+const GAME_VERSION := "0.7.0"
+const NET_VERSION := "fog-9"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 
@@ -31,8 +31,8 @@ const HP := 100.0
 # ---------------------------------------------------------------- experience and levels
 ## What a kill is worth. The one who kills it gets all of it, everybody else alive gets half; a trap, fire or a blast
 ## is half for everybody. Each level makes your guns and knife hit harder and gives you more health.
-const XP := {"crawler": 15, "stalker": 25, "brute": 90, "raider": 40, "egg": 5, "fake": 40, "mother": 400}
-const BOUNTY := {"crawler": 1, "stalker": 1, "brute": 4}       # army rounds for the one who killed it
+const XP := {"crawler": 15, "stalker": 25, "brute": 90, "shade": 45, "howler": 35, "spitter": 35, "raider": 40, "egg": 5, "fake": 40, "mother": 400}
+const BOUNTY := {"crawler": 1, "stalker": 1, "brute": 4, "shade": 2, "howler": 2, "spitter": 2}       # army rounds for the one who killed it
 const LEVEL_MAX := 10
 const LEVEL_DMG := 0.05
 const LEVEL_HP := 6.0
@@ -127,8 +127,25 @@ const MONSTERS := {
 	"stalker": {"name": "Stalker", "hp": 170.0, "walk": 1.1, "run": 4.7, "hit": 24.0, "every": 1.25, "reach": 2.1, "door": 0.55, "brave": 30.0, "radius": 0.42, "height": 2.5},
 	"crawler": {"name": "Crawler", "hp": 75.0, "walk": 1.5, "run": 5.6, "hit": 12.0, "every": 0.85, "reach": 1.7, "door": 0.3, "brave": 14.0, "radius": 0.45, "height": 1.0},
 	"brute": {"name": "Brute", "hp": 650.0, "walk": 0.9, "run": 3.3, "hit": 45.0, "every": 1.9, "reach": 2.7, "door": 2.4, "brave": 90.0, "radius": 0.75, "height": 3.1},
+	# The pale one: only at night. It doesn't show on thermal or on the scanner, makes no noise, and only moves in the dark:
+	# a torch, a lamp, a flare or headlights on it and it stops dead.
+	"shade": {"name": "Pale One", "hp": 140.0, "walk": 1.3, "run": 5.3, "hit": 30.0, "every": 1.1, "reach": 2.1, "door": 0.5, "brave": 9999.0, "radius": 0.4, "height": 2.8},
+	# The howler: keeps its distance and calls the others. Kill it first.
+	"howler": {"name": "Howler", "hp": 110.0, "walk": 1.2, "run": 5.0, "hit": 12.0, "every": 1.2, "reach": 1.9, "door": 0.3, "brave": 22.0, "radius": 0.42, "height": 2.2},
+	# The spitter: stands off and spits acid where you are (a green ring: step out of it). It smears your mask.
+	"spitter": {"name": "Spitter", "hp": 130.0, "walk": 1.0, "run": 4.0, "hit": 10.0, "every": 1.3, "reach": 1.8, "door": 0.35, "brave": 24.0, "radius": 0.6, "height": 1.5},
 }
-const MONSTER_ORDER := ["stalker", "crawler", "brute"]
+const MONSTER_ORDER := ["stalker", "crawler", "brute", "shade", "howler", "spitter"]
+## Which body each one is built on (how it walks, how it comes apart).
+const FRAME := {"stalker": "stalker", "crawler": "crawler", "brute": "brute", "shade": "stalker", "howler": "stalker", "spitter": "crawler"}
+const TORCH_REACH := 26.0         # how far a torch stops a pale one
+const TORCH_CONE := 0.9           # (cos of 26 degrees: a little wider than the beam looks)
+const LAMP_REACH := 9.0           # a lamp or a flare
+const HOWL_EVERY := 22.0
+const HOWL_HEARD := 60.0          # monsters this near come running
+const SPIT := {"every": 3.4, "near": 5.0, "far": 24.0, "wide": 1.7, "time": 0.9, "dmg": 15.0}
+const MET := {"shade": ["A PALE ONE.", "It only moves in the dark, and thermal can't see it. Keep your torch on it."],
+	"howler": ["A HOWLER.", "It calls the others. Kill it first."], "spitter": ["A SPITTER.", "It spits acid from far off. Step out of the green ring."]}
 const RUN_NOTICE := 15.0          # run at a calm monster from closer than this and it gets angry
 const SHOT_NOTICE := 4.0          # a bullet passing this close makes it angry
 const WARN_TIME := 1.6            # orange eyes before red

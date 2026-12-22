@@ -131,6 +131,49 @@ func run() -> void:
 		game.hud.open_bench()
 		await snap("benchmenu")
 		game.hud.close_panel()
+	if want("odd"):          # the three newer monsters: by day, in the torch, on thermal, spitting
+		clear_foes()
+		game.my()["has"] = true
+		game.my()["on"] = true
+		game.st["met"] = {"shade": true, "howler": true, "spitter": true}
+		at(Vector3(20, 0.05, 60), Vector3(20, 1.3, 68), 13.0)
+		var sh: Node3D = foe("shade", Vector3(17.6, 0, 66.5), 0)
+		var ho: Node3D = foe("howler", Vector3(20, 0, 67), 0)
+		var sp: Node3D = foe("spitter", Vector3(22.8, 0, 66.3), 0)
+		for f: Node3D in [sh, ho, sp]:
+			f.rest = 99.0
+			f.yaw = PI
+		await snap("oddday", 1.0)
+		ho.mode = 2
+		ho.angry_t = 99.0
+		ho.howl_t = 0.0
+		await snap("oddhowl", 1.3)
+		clear_foes()
+		at(Vector3(20, 0.05, 60), Vector3(20, 1.0, 72), 13.0)
+		sp = foe("spitter", Vector3(20, 0, 73), 2)
+		sp.angry_t = 99.0
+		sp.spit_t = 0.0
+		await snap("oddspit", 1.05)
+		clear_foes()
+		# night: a pale one caught in the torch, and a stalker beside it
+		at(Vector3(20, 0.05, 60), Vector3(20, 1.5, 68), 23.5)
+		game.me.light_on = true
+		game.me.battery = 100.0
+		sh = foe("shade", Vector3(19.2, 0, 72), 2)
+		await snap("oddtorch", 1.6)
+		var was: int = game.st["vision"]
+		game.st["vision"] = GD.VISION.size() - 1
+		var st2: Node3D = foe("stalker", Vector3(23.5, 0, 74), 6)          # (melting: it stands still for the picture)
+		st2.melt = -30.0
+		game.me.vision = 2
+		await snap("oddthermal", 0.8)
+		game.me.vision = 1
+		await snap("oddnight", 0.8)
+		game.me.vision = 0
+		game.st["vision"] = was
+		game.me.light_on = false
+		clear_foes()
+		fresh()
 	if want("level"):          # the level bar, a kill and a new level
 		clear_foes()
 		game.my()["has"] = true
