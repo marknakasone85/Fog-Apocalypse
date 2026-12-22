@@ -530,9 +530,20 @@ func _draw_goal(s: Vector2, me: Node3D) -> void:
 
 
 func _draw_you(s: Vector2, v: Dictionary) -> void:
-	var y := s.y - 150.0
-	_box(Rect2(20, y - 10, 300, 140))
-	_bar(Vector2(32, y), 190, "Health", v["hp"], Color(0.75, 0.25, 0.2))
+	var y := s.y - 176.0
+	_box(Rect2(20, y - 10, 300, 166))
+	var xp := int(v.get("xp", 0))
+	var lv := GD.level(xp)
+	var top := lv >= GD.LEVEL_MAX
+	var from := GD.level_xp(lv)
+	var to := GD.level_xp(lv + 1)
+	_text(Vector2(32, y + 15), "Level %d" % lv, 17, GO)
+	var xr := Rect2(Vector2(116, y + 1), Vector2(190, 16))
+	face.draw_rect(xr, Color(0, 0, 0, 0.6))
+	face.draw_rect(Rect2(xr.position + Vector2(2, 2), Vector2(186.0 * (1.0 if top else clampf(float(xp - from) / float(to - from), 0.0, 1.0)), 12)), GO.darkened(0.15))
+	_text(xr.position + Vector2(95, 13), "TOP LEVEL" if top else "%d / %d XP" % [xp - from, to - from], 12, Color(0, 0, 0, 0.85) if top else Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	y += 26.0
+	_bar(Vector2(32, y), 190, "Health", v["hp"] / (GD.HP + GD.LEVEL_HP * (lv - 1)) * 100.0, Color(0.75, 0.25, 0.2))
 	_bar(Vector2(32, y + 24), 190, "Armour", v["armor"], Color(0.55, 0.6, 0.65) if v["armor"] > 0.0 else Color(0.3, 0.3, 0.3))
 	_bar(Vector2(32, y + 48), 190, "Food", v["food"], Color(0.8, 0.58, 0.25))
 	_bar(Vector2(32, y + 72), 190, "Water", v["water"], Color(0.3, 0.6, 0.85))
@@ -982,7 +993,7 @@ func _draw_people(s: Vector2) -> void:
 		var q := cam.unproject_position(at)
 		var d := cam.global_position.distance_to(at)
 		var dead: bool = game.vit[id]["dead"]
-		_text(q, Net.player_name(id) + (" %d m" % int(d) if d > 12.0 else "") + (" NEEDS A MEDIKIT" if dead else ""), 18, Ui.RED if dead else GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(q, Net.player_name(id) + "  L%d" % game.level_of(id) + (" %d m" % int(d) if d > 12.0 else "") + (" NEEDS A MEDIKIT" if dead else ""), 18, Ui.RED if dead else GD.TEAM_COLORS[Net.players.keys().find(id) % 4].lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_msgs(s: Vector2) -> void:
@@ -1133,7 +1144,7 @@ func open_trade(uid: int) -> void:
 			buttons.append([b, side, e])
 			items.append(b)
 		cols.append(Ui.column(items, 8))
-	_open("trade", Ui.column([Ui.label("TRADER", 34, Ui.ACID), money, Ui.row(cols, 34), Ui.label("Army rounds are money. Raiders carry them, and there are some in lockers.", 17, Ui.DIM, 690), Ui.button("Close (E)", close_panel, 180)], 12))
+	_open("trade", Ui.column([Ui.label("TRADER", 34, Ui.ACID), money, Ui.row(cols, 34), Ui.label("Army rounds are money. Raiders carry them, there are some in lockers, and every monster you kill pays a bounty.", 17, Ui.DIM, 690), Ui.button("Close (E)", close_panel, 180)], 12))
 	_every(0.15, func() -> void:
 		var pk: Dictionary = game.my()["pack"]
 		money.text = "You have %d army rounds" % pk["mil"]

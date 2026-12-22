@@ -51,6 +51,7 @@ static func make(name: String, v: int, rate: int, rng: RandomNumberGenerator) ->
 		"dry": return S.finish(W.clack(S.make(0.12, rate), rate, 0.0, 0.8, 2200.0, rng), rate, 0.7)
 		"vision": return vision(rate, rng)
 		"pickup": return pickup(rate, rng)
+		"levelup": return levelup(rate)
 		"hurt": return hurt(rate, rng)
 		"rip": return rip(rate, rng)
 		"squelch": return squelch(rate, rng)
@@ -494,6 +495,17 @@ static func pickup(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
 	b = S.burst(b, rate, 0.0, 0.4, 0.003, 0.03, 3000.0, 1200.0, 200.0, rng)
 	b = S.tone(b, rate, 0.04, 0.12, 0.4, 660.0, 660.0, 0.01, 0.06)
 	b = S.tone(b, rate, 0.14, 0.2, 0.4, 990.0, 990.0, 0.01, 0.15)
+	return S.finish(b, rate, 0.7)
+
+
+## A new level: four notes going up, the last one held.
+static func levelup(rate: int) -> PackedFloat32Array:
+	var b := S.make(1.1, rate)
+	var notes := [523.0, 659.0, 784.0, 1047.0]
+	for i in 4:
+		var long := 0.5 if i == 3 else 0.14
+		b = S.tone(b, rate, 0.02 + i * 0.13, long, 0.38, notes[i], notes[i], 0.01, long * 0.6)
+		b = S.tone(b, rate, 0.02 + i * 0.13, long, 0.14, notes[i] * 2.0, notes[i] * 2.0, 0.01, long * 0.6)
 	return S.finish(b, rate, 0.7)
 
 

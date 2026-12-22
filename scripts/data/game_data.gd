@@ -1,8 +1,8 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.5.5"
-const NET_VERSION := "fog-7"
+const GAME_VERSION := "0.6.0"
+const NET_VERSION := "fog-8"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 
@@ -27,6 +27,27 @@ const EDGE := 246.0               # the fog is too thick beyond this
 
 # ---------------------------------------------------------------- people
 const HP := 100.0
+
+# ---------------------------------------------------------------- experience and levels
+## What a kill is worth. The one who kills it gets all of it, everybody else alive gets half; a trap, fire or a blast
+## is half for everybody. Each level makes your guns and knife hit harder and gives you more health.
+const XP := {"crawler": 15, "stalker": 25, "brute": 90, "raider": 40, "egg": 5, "fake": 40, "mother": 400}
+const BOUNTY := {"crawler": 1, "stalker": 1, "brute": 4}       # army rounds for the one who killed it
+const LEVEL_MAX := 10
+const LEVEL_DMG := 0.05
+const LEVEL_HP := 6.0
+
+
+## The experience you need to be level n: 100, 300, 600, 1000 ... 4500 for level 10.
+static func level_xp(n: int) -> int:
+	return 50 * n * (n - 1)
+
+
+static func level(xp: int) -> int:
+	var n := 1
+	while n < LEVEL_MAX and xp >= level_xp(n + 1):
+		n += 1
+	return n
 const ARMOR := 100.0
 const ARMOR_TAKES := 0.6          # how much of a hit the armour takes
 const FOOD_DRAIN := 100.0 / 560.0

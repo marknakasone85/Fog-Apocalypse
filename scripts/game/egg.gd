@@ -79,12 +79,13 @@ func _pop(alive: bool) -> void:
 		m.angry_t = 120.0
 
 
-func take_hit(dmg: float, _scare: float, _from: Vector3, _by: int, _rip := 0) -> void:
+func take_hit(dmg: float, _scare: float, _from: Vector3, by: int, _rip := 0) -> void:
 	if mode == BURST:
 		return
 	hp -= dmg
 	if hp <= 0.0:
 		_pop(false)
+		game.reward("egg", "Egg", by)
 
 
 func is_down() -> bool:

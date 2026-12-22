@@ -17,6 +17,9 @@ off), plain words on the screen, and the screen always says what to do now (`hud
 - The yellow marker: `hud._advice()` may return a 4th part, a Vector3 (where to go); `hud.goal()` turns a spot in the
   bunker into its door when you're outside, and `_goal` is drawn on both maps, the compass and in the world
   (`_draw_goal`). New advice about a place should carry its place (`_spot(kind)`, `_place(id)`).
+- Experience: `game.reward(what, name, by)` on the host (`GD.XP`, `GD.BOUNTY`), kept in `vit[id]["xp"]`;
+  `game.level_of(id)`, `max_hp(id)`, `level_dmg(id)`. Never use `GD.HP` as somebody's most health. A hit that is
+  nobody's in particular (fire, a blast) is dealt with `_shared` set.
 - `hud.gd`, `ui.gd`, `scripts/menu/menu.gd`; `shaders/screen.gdshader` = night vision, thermal, mask, hurt.
 - `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
   Monsters too: `Monster.end` 16 = drops, 32 = torn apart (`gore.beast`), 0 = melts (plasma, or gore switched off).
@@ -49,7 +52,7 @@ things for seconds on bad Wi-Fi):
   router eats broadcasts. A game that is heard for 6 s but never answers shows `Net.cant_reach()` under its button
   (`direct`, `warned`): this computer can't send to it (Local Network switch, VPN, guest Wi-Fi) or the host's
   firewall. Joining makes a NEW connection every 4 s for 24 s (`_try_again`). `NET_VERSION` also changes when what a
-  friend must do to join changes (fog-7: no code).
+  friend must do to join changes (fog-7: no code; fog-8: experience and levels).
 - **A button that names an action must do it, and a test must press that button** (Goat War 2.1.5: the green JOIN
   button only opened a page, and every test called the function behind it). `--find` presses the list's own button.
 - `tell()` > `_ev` for things that must arrive (messages, the ending); sounds and flashes go by `_fx` and may be lost.

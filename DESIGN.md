@@ -135,6 +135,16 @@ get this right")
 - *(filled in)* From outside, anything in the bunker is shown as its door; once inside, the marker moves to the thing
   itself (upstairs shelves included). Nothing is sent over the Wi-Fi: each computer works out its own.
 
+## Experience, levels and a bounty (asked, 2026-12-22: "some reward for killing monsters. Money, or xp to level up")
+- Both. Every kill gives experience (crawler 15, stalker 25, raider 40, brute 90, the Mother 400 for everybody).
+  The one who kills it gets all of it and everybody else alive gets half, so nobody is left behind. A trap, fire or
+  a blast is half for everybody.
+- Levels 1 to 10 (100, 300, 600 ... 4500 XP). Each level: guns and knife hit 5% harder, 6 more health, and a new
+  level patches you up. Your level stays with you (saves, dropping out and joining again) and shows next to your name.
+- Money: army rounds were already the money. The one who kills a monster gets a bounty: 1 round, 4 for a brute.
+- *(filled in)* Raiders already drop a bag, so no bounty for them. Hard mode is not made easier on purpose: at level
+  10 you hit 45% harder, about what a second player adds.
+
 ## Joining made easy (asked, 2026-12-21: "does anything from the goat war code session help?", then "Yes, drop the code")
 - No join code: friends click the bunker in the list and they're in. (The owner decided the same for Goat War Front:
   kids at home don't need one.) A host can still tick "Ask friends for a code".

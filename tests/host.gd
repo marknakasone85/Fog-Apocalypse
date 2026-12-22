@@ -41,6 +41,9 @@ func run() -> void:
 	check("you see them ripped apart", await until(func() -> bool: return p.torn_shown == 2 and game.gore._bodies.size() == 1, 3.0) >= 0.0)
 	await wait(1.5)
 	game._raise(pal)
+	var xp0: int = game.vit[pal]["xp"]
+	game.spawn_foe("crawler", Vector3(0, 0, -40)).take_hit(500.0, 0.0, Vector3.ZERO, game.multiplayer.get_unique_id())
+	check("you kill a monster: all the experience for you, half for them", game.my()["xp"] == 15 and game.vit[pal]["xp"] - xp0 == 8, [game.my()["xp"], game.vit[pal]["xp"] - xp0])
 	game.st["cave"] = true
 	await wait(2.5)
 	game.st["mother"] = false

@@ -1,10 +1,11 @@
 extends "res://tests/base.gd"
 ## Takes pictures of the game: tests/shots.sh <folder> [names]
 
-func snap(n: String, settle := 0.7) -> void:
+func snap(n: String, settle := 0.7, keep := false) -> void:
 	await get_tree().create_timer(settle).timeout
-	game.hud._msgs.clear()
-	game.hud._note[2] = 0.0
+	if not keep:          # (messages are left out of pictures unless the picture is about them)
+		game.hud._msgs.clear()
+		game.hud._note[2] = 0.0
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(Settings.arg("shots") + "/%s.jpg" % n, 0.88)
@@ -130,6 +131,19 @@ func run() -> void:
 		game.hud.open_bench()
 		await snap("benchmenu")
 		game.hud.close_panel()
+	if want("level"):          # the level bar, a kill and a new level
+		clear_foes()
+		game.my()["has"] = true
+		game.my()["on"] = true
+		game.my()["xp"] = 280
+		at(Vector3(20, 0.05, 22), Vector3(27, 1.4, 35), 13.0)
+		var beast: Node3D = game.spawn_foe("stalker", Vector3(25, 0, 31))
+		beast.rest = 99.0
+		await wait(0.4)
+		beast.take_hit(900.0, 0.0, Vector3(20, 1, 22), game.multiplayer.get_unique_id())
+		await snap("level", 0.5, true)
+		game.my()["xp"] = 0
+		clear_foes()
 	if want("goal"):          # the yellow marker: ahead of you, and behind you
 		clear_foes()
 		game.my()["has"] = true

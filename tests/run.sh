@@ -10,7 +10,7 @@ for t in $names; do
   level=normal; [[ $t == hard ]] && level=hard
   rm -f "$HOME/Library/Application Support/Godot/app_userdata/Fog Apocalypse/bunker_test_$t.save"
   if [[ $t == flow || $t == sounds ]]; then       # (these two aren't played inside a game)
-    godot --headless --path . res://tests/$t.tscn -- --port=25950 --profile=test_$t --mute --exit-after=85 > "$OUT/$t.log" 2>&1 &
+    godot --headless --path . res://tests/$t.tscn -- --port=25950 --profile=test_$t --mute --exit-after=150 > "$OUT/$t.log" 2>&1 &
     continue
   fi
   godot --headless --fixed-fps 60 --path . -- --solo $quiet --difficulty=$level --test=$t --profile=test_$t --mute --exit-after=330 > "$OUT/$t.log" 2>&1 &

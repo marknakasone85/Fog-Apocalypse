@@ -44,6 +44,7 @@ var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DO
 	"cars": {}, "seen": {}, "pump": 4, "papers": {}}
 var density := 0.05
 var paused_by_me := false
+var _shared := false            # the hit being dealt right now is nobody's in particular (see reward())
 
 var _ready_peers := {}          # friends whose game has loaded
 var _next_uid := 1
@@ -183,7 +184,7 @@ func _friend_left(id: int) -> void:
 
 
 func _new_vitals() -> Dictionary:
-	return {"hp": GD.HP, "armor": 0.0, "food": 85.0, "water": 85.0, "has": false, "on": false, "dead": false,
+	return {"hp": GD.HP, "armor": 0.0, "food": 85.0, "water": 85.0, "has": false, "on": false, "dead": false, "xp": 0,
 		"torn": 0, "pack": {"food": 0, "water": 0, "scrap": 0, "medikit": 0, "lure": 0, "turret": 0, "shock": 0, "charge": 0, "fire": 0, "mask": 0, "intel": 0,
 			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0, "fuel": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE, "down": 0.0}
 
@@ -690,7 +691,7 @@ func _vitals(id: int, delta: float) -> void:
 		v["hp"] -= loss * delta
 		v["why"] = "the fog" if v["sick"] else "hunger and thirst"
 	elif v["food"] > 35.0 and v["water"] > 35.0:
-		v["hp"] = minf(GD.HP, v["hp"] + 0.9 * delta)
+		v["hp"] = minf(max_hp(id), v["hp"] + 0.9 * delta)
 	if v["hp"] <= 0.0:
 		_die(id, v.get("why", "the fog"))
 
@@ -955,6 +956,7 @@ func raider_left(r: Raider) -> void:
 func raider_down(r: Raider, by := 0) -> void:
 	if by > 0:
 		st["raiders"] += 1
+		reward("raider", "Raider", by)
 	var has := {"food": r.loot["food"], "water": r.loot["water"], "scrap": r.loot["scrap"] + randi_range(2, 4)}
 	has["mil"] = randi_range(3, 9)
 	if counts_filters() and randf() < 0.5:
@@ -1013,6 +1015,7 @@ func trader_killed(t: Trader, by: int) -> void:
 	if t.fake:
 		drop_bag(t.global_position, {"mil": randi_range(3, 9), "scrap": 3, "intel": 1})
 		tell("msg", ["That was no trader. Good shot.", "good"])
+		reward("fake", "Raider at the window", by)
 		return
 	drop_bag(t.global_position, {"mil": randi_range(8, 16), "food": 2, "water": 2, "medikit": 1, "flare": 3})
 	if by > 0:
@@ -1263,9 +1266,52 @@ func intel_step() -> int:
 
 
 ## A monster's dead. At night, what's left of it can tell you something.
+## Somebody's level (1 to GD.LEVEL_MAX), from their experience. Works on every computer.
+func level_of(id: int) -> int:
+	return GD.level(int(vit[id].get("xp", 0))) if vit.has(id) else 1
+
+
+func max_hp(id: int) -> float:
+	return GD.HP + GD.LEVEL_HP * (level_of(id) - 1)
+
+
+## How much harder their guns and knife hit.
+func level_dmg(id: int) -> float:
+	return 1.0 + GD.LEVEL_DMG * (level_of(id) - 1)
+
+
+## Experience for a kill (host). by: who did it; 0, or anything while `_shared` is set (fire, a blast), is nobody
+## in particular: then everybody alive gets `rest` of it. The killer also gets the bounty in army rounds.
+func reward(what: String, name_: String, by: int, rest := 0.5) -> void:
+	var xp: int = GD.XP.get(what, 0)
+	if xp <= 0:
+		return
+	var killer := by if by > 0 and not _shared and vit.has(by) else 0
+	for id: int in vit:
+		var v: Dictionary = vit[id]
+		if v["dead"] and id != killer:
+			continue
+		var was := level_of(id)
+		var n := xp if id == killer or rest >= 1.0 else int(round(xp * rest))
+		v["xp"] = int(v.get("xp", 0)) + n
+		if id == killer:
+			var pay: int = mini(GD.BOUNTY.get(what, 0), GD.PACK["mil"] - int(v["pack"]["mil"]))
+			v["pack"]["mil"] += maxi(pay, 0)
+			tell("got", ["%s: +%d XP" % [name_, n] + (", bounty %d army round%s" % [pay, "" if pay == 1 else "s"] if pay > 0 else "")], id)
+		var now := level_of(id)
+		if now > was:
+			v["hp"] = max_hp(id)          # a new level patches you up
+			tell("msg", ["LEVEL %d!  Guns and knife +%d%%, health %d" % [now, int(round((level_dmg(id) - 1.0) * 100.0)), int(max_hp(id))], "good"], id)
+			tell("sound2", ["levelup", 0.0], id)
+			for other: int in vit:
+				if other != id:
+					tell("msg", ["%s is now level %d" % [Net.player_name(id), now], ""], other)
+
+
 func monster_down(m: Foe, by: int) -> void:
 	if by > 0:
 		st["kills"] += 1
+	reward(m.kind, GD.MONSTERS[m.kind]["name"], by)
 	if not m.cave and is_night() and randf() < (0.45 if m.kind == "brute" else 0.16) and _intel_tonight < 2:
 		_intel_tonight += 1
 		drop_bag(m.global_position, {"intel": 1})
@@ -1342,7 +1388,9 @@ func _run_cave(delta: float) -> void:
 		for m: Foe in foes_near(f["pos"], GD.FIRE_R + (2.0 if _mother else 0.0)):
 			if m.global_position.distance_to(f["pos"]) > GD.FIRE_R + m.radius:
 				continue
+			_shared = true          # (fire and blasts are nobody's kill in particular)
 			m.take_hit(GD.FIRE_DPS * delta * (4.0 if m is Egg else 1.0), 0.0, f["pos"], 1)
+			_shared = false
 			if m is Monster and m.mode != Monster.FLEE and m.mode != Monster.MELT:
 				m.run_away(f["pos"], 7.0)
 		for p: Node3D in people():
@@ -1383,6 +1431,7 @@ func mother_dead(m: Mother) -> void:
 		if foes[uid] is Monster and foes[uid].cave:
 			foes[uid].take_hit(9999.0, 0.0, Cave.DEN, 0)
 	sound("rip", Vector3(-117.9, 2, -95.6), 4.0, 0.6)
+	reward("mother", "The Mother", 0, 1.0)
 	tell("msg", ["SHE'S DEAD... but the fog's still coming.", "bad"])
 	tell("msg", ["Something has torn open behind her.", "warn"])
 
@@ -1397,7 +1446,7 @@ func win() -> void:
 	for id: int in vit:
 		vit[id]["dead"] = false
 		vit[id]["torn"] = 0
-		vit[id]["hp"] = GD.HP
+		vit[id]["hp"] = max_hp(id)
 	Profile.clear_save()
 	_win_stats = {"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}
 	tell("win", [{"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}])
@@ -1446,7 +1495,9 @@ func _explode(id: int, power := GD.CHARGE_DMG, wide := GD.CHARGE_R) -> void:
 	for f: Foe in foes_near(at, wide + 2.5):
 		var d := maxf(0.0, f.global_position.distance_to(at) - f.radius)
 		if d < wide:
+			_shared = true
 			f.take_hit(power * (1.0 - 0.6 * d / wide) * (2.0 if f is Mother else 1.0), 100.0, at, 1, 2)
+			_shared = false
 	for p: Node3D in people():
 		var d: float = p.global_position.distance_to(at)
 		if d < wide and clear_line(at + Vector3(0, 0.8, 0), p.global_position + Vector3(0, 1.2, 0)):
@@ -1642,11 +1693,11 @@ func _act(id: int, kind: String, arg: Variant) -> void:
 		"heal":
 			if pack["medikit"] <= 0:
 				tell("no", ["No medikit in your pack"], id)
-			elif v["hp"] >= GD.HP - 1.0:
+			elif v["hp"] >= max_hp(id) - 1.0:
 				tell("no", ["You're fine"], id)
 			else:
 				pack["medikit"] -= 1
-				v["hp"] = minf(GD.HP, v["hp"] + GD.MEDIKIT_HEAL)
+				v["hp"] = minf(max_hp(id), v["hp"] + GD.MEDIKIT_HEAL)
 				sound("heal", p.global_position + Vector3.UP)
 				tell("got", ["Patched up"], id)
 		"revive":
@@ -1777,7 +1828,7 @@ func _act(id: int, kind: String, arg: Variant) -> void:
 				if f.global_position.distance_to(p.global_position) < GD.KNIFE["reach"] + f.radius + 0.6:
 					var calm := (f is Monster and f.mode in [Monster.CALM, Monster.WARN]) or (f is Raider and f.target == null)
 					hush = true
-					f.take_hit(GD.KNIFE["sneak"] if calm else GD.KNIFE["dmg"], 6.0, p.global_position, id)
+					f.take_hit((GD.KNIFE["sneak"] if calm else GD.KNIFE["dmg"]) * level_dmg(id), 6.0, p.global_position, id)
 					hush = false
 					sound("stab", f.global_position + Vector3.UP)
 		"flare":
@@ -2207,7 +2258,7 @@ func _shot(id: int, p: Player, arg: Variant) -> void:
 		var dist := from.distance_to(f.global_position)
 		if dist > float(g["range"]) + 4.0:
 			continue
-		var dmg: float = g["dmg"] * clampf(1.25 - dist / float(g["range"]) * 0.75, 0.4, 1.0) * (1.8 if h[1] == true else 1.0) * strong
+		var dmg: float = g["dmg"] * clampf(1.25 - dist / float(g["range"]) * 0.75, 0.4, 1.0) * (1.8 if h[1] == true else 1.0) * strong * level_dmg(id)
 		if f is Mother and h[1] == true:
 			(f as Mother).hit_heart(dmg / 1.8)
 		elif arg[0] == "flamer":
