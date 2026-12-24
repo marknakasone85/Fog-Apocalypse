@@ -913,6 +913,8 @@ func _find_target(v: Dictionary, dead: bool) -> void:
 			list.append(["car", c, game.cars[c].side_of(from)])
 			list.append(["boot", c, game.cars[c].back_point()])
 	list.append(["pump", null, game.world.pumps])
+	if game.st["after"]:
+		list.append_array(game.rebuild.targets())
 	for t: int in game.traps:
 		list.append(["trap", t, game.traps[t]["pos"] + Vector3(0, 0.08 if game.traps[t]["kind"] == "shock" else 0.7, 0)])
 	for b: int in game.bags:
@@ -966,6 +968,17 @@ func _describe(v: Dictionary) -> void:
 					long = "fix it (%d%%)" % int(s["door_hp"])
 		"shutter": text = "Open the shutter" if s["shut"][target["arg"]] else "Close the shutter"
 		"pump": text = "Fill a can with fuel (%d left today)" % s["pump"]
+		"build":
+			var pr := GD.project(target["arg"])
+			var why: String = game.cant_build(target["arg"])
+			var have: int = v["pack"]["scrap"] + s["scrap"]
+			if why != "":
+				text = why
+			elif have <= 0:
+				text = "%s: you need scrap (crates, toolboxes, car boots)" % pr["do"]
+			else:
+				long = "%s: %d more scrap (you have %d%s). You get: %s" % [str(pr["do"]).left(1).to_lower() + str(pr["do"]).substr(1), int(pr["cost"]) - int(s["built"].get(pr["id"], 0)),
+					v["pack"]["scrap"], ", and %d on the bench" % s["scrap"] if s["scrap"] > 0 else "", pr["gives"]]
 		"car":
 			var i: Dictionary = s["cars"][target["arg"]]
 			var full: float = V.stat(i["kind"], i["ups"])["hp"]
@@ -1049,6 +1062,14 @@ func _use_button(delta: float) -> void:
 					if _tick <= 0.0 and hold < 0.995:
 						_tick = V.FIX_EVERY
 						game.do("carfix", _use_on["arg"])
+			"build":
+				if _use_t > 0.3:
+					var pr := GD.project(_use_on["arg"])
+					hold = clampf(float(game.st["built"].get(_use_on["arg"], 0)) / float(pr["cost"]), 0.02, 1.0)
+					_tick -= delta
+					if _tick <= 0.0:
+						_tick = 0.2
+						game.do("build", _use_on["arg"])
 			"boot":
 				hold = clampf((_use_t - 0.2) / 0.9, 0.0, 1.0)
 				if hold >= 1.0:
@@ -1093,7 +1114,7 @@ func _tap(u: Dictionary) -> void:
 				game.do("intel")
 			else:
 				game.hud.open_intel()
-		"revive": game.hud.note(u["text"], false)
+		"revive", "build": game.hud.note(u["text"], false)
 		_: game.do(u["kind"], u["arg"])
 
 

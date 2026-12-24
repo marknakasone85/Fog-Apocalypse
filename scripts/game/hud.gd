@@ -289,6 +289,8 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 	var home := Bunker.DOOR_POS          # (from outside, anything in the bunker is shown as its door: see goal())
 	if Net.silence() > 3.0:          # a friend: the Wi-Fi has gone quiet, or the host's game has stopped
 		return ["NO WORD FROM THE HOST", "%d seconds. Waiting for the Wi-Fi... (or Esc > Main menu, then Join again)" % int(Net.silence()), Ui.RED]
+	if s["after"]:
+		return _after(v, me, ins)
 	if not ins and not safe:
 		return ["PUT YOUR GAS MASK ON!", "Press G", Ui.RED] if v["has"] else ["GET OUT OF THE FOG!", "It's poison. You can make a quick dash, but not for long.", Ui.RED, home]
 	if s["broken"]:
@@ -412,6 +414,74 @@ func _advice(v: Dictionary, me: Node3D) -> Array:
 	if near == "":
 		return ["SEARCH FOR FOOD AND WATER", "Everything's been searched. More turns up each morning.", Ui.INK]
 	return ["SEARCH FOR FOOD AND WATER", "%s is the nearest" % near, Ui.INK, at]
+
+
+## After the fog: no masks, no door to watch, no cave. Stay alive while the last of them die off, and rebuild.
+func _after(v: Dictionary, me: Node3D, ins: bool) -> Array:
+	var s: Dictionary = game.st
+	var p: Dictionary = v["pack"]
+	var home := Bunker.DOOR_POS
+	if s["broken"]:
+		return ["FIX THE DOOR!", "Stand by it and hold E", Ui.RED, home]
+	if me.riding != 0:
+		var i: Dictionary = s["cars"][me.riding]
+		if not i["run"]:
+			return ["IT'S BROKEN DOWN", "Get out (E) and fix it with scrap", Ui.RED]
+		if i["fuel"] <= 0.0:
+			return ["OUT OF FUEL", "Get out (E). The Gas Station has some; cans turn up in garages and car boots", Ui.RED, Vector3(64, 0, 27)]
+		if i["fuel"] < 15.0:
+			return ["LOW ON FUEL", "%d%% left" % int(i["fuel"]), Ui.AMBER]
+	if v["hp"] < 35.0 and p["medikit"] > 0:
+		return ["YOU'RE BADLY HURT", "Press T to use a medikit", Ui.RED]
+	if maxf(absf(me.global_position.x), absf(me.global_position.z)) > GD.EDGE - 14.0:
+		return ["TURN BACK", "Nothing lives beyond the valley: the ground itself is poison", Ui.RED, home]
+	if s["raid"] > 0:
+		return ["RAIDERS!", "Shoot them before they get to your food", Ui.RED]
+	var odd := _odd_one(me, ins)
+	if not odd.is_empty():
+		return odd
+	var left: int = GD.AFTER_NIGHTS - game.after_n()
+	if game.is_night() and game.share() > 0.0:
+		if not ins:
+			return ["GET INSIDE!", "The last of them still hunt at night", Ui.RED, home]
+		return ["STAY INSIDE UNTIL MORNING", "Fewer every night: %d more night%s and they're gone" % [left, "" if left == 1 else "s"], Ui.INK]
+	for uid: int in game.foes:
+		var f: Node3D = game.foes[uid]
+		if not ins and f.kind != "raider" and f.kind != "trader" and f.mode == 2 and f.global_position.distance_to(me.global_position) < 17.0:
+			return ["IT'S AFTER YOU!", "Run for the bunker or fight", Ui.RED, home]
+		if f.kind == "trader" and f.mode == 1 and ins:
+			return ["SOMEBODY'S AT THE WINDOW", "A lantern means a trader: press E at the front window", Ui.AMBER, _spot("shutter")]
+	if minf(v["food"], v["water"]) < 45.0:
+		if p["food"] + p["water"] > 0:
+			return ["EAT OR DRINK", "Press Q", Ui.AMBER]
+		if s["food"] + s["water"] > 0:
+			return ["EAT OR DRINK", "Upstairs in the bunker", Ui.AMBER, _spot("food" if s["food"] > 0 and (v["food"] <= v["water"] or s["water"] == 0) else "water")]
+	if s["rebuilt"]:
+		return ["THE VALLEY IS YOURS", "Everything's rebuilt. Explore, trade, call on the families.", Ui.ACID]
+	var nx: Array = game.rebuild.next_site(me.global_position)
+	if nx.is_empty():
+		return ["EXPLORE THE VALLEY", "You can see for miles now. M is the map.", Ui.ACID]
+	var pr: Dictionary = nx[0]
+	var need: int = int(pr["cost"]) - int(s["built"].get(pr["id"], 0))
+	var why: String = game.cant_build(pr["id"])
+	if why != "":
+		return [str(pr["do"]).to_upper(), why, Ui.AMBER, nx[1]]
+	if p["scrap"] + s["scrap"] > 0:
+		var far: bool = me.riding == 0 and me.global_position.distance_to(nx[1]) > 90.0
+		return [str(pr["do"]).to_upper(), ("It's a long way: take a vehicle. " if far else "") + "Hold E at its sign: %d more scrap. You get: %s" % [need, pr["gives"]], Ui.ACID, nx[1]]
+	var near := ""
+	var d := INF
+	var at := Vector3.ZERO
+	for c in game.world.containers.size():
+		var q: Dictionary = game.world.containers[c]
+		var dist: float = me.global_position.distance_to(q["pos"])
+		if not game.empty.has(c) and dist < d and q["kind"] in ["crate", "toolbox", "locker", "trunk"]:
+			d = dist
+			near = q["place"]
+			at = q["pos"]
+	if near == "":
+		return ["FIND SCRAP", "To %s (%d more). Everything's been searched: more turns up each morning." % [str(pr["do"]).to_lower(), need], Ui.INK]
+	return ["FIND SCRAP", "To %s (%d more). Try the %s: crates, toolboxes, lockers, car boots" % [str(pr["do"]).to_lower(), need, near], Ui.INK, at]
 
 
 ## One of the newer monsters hunting close by: what to do about it (the howler first, it's the one to shoot).
@@ -698,6 +768,8 @@ func _draw_bunker(s: Vector2) -> void:
 	if st["broken"]:
 		door = "BROKEN"
 		c = Ui.RED
+	elif st["door_open"] and st["after"]:
+		door = "open"
 	elif st["door_open"]:
 		door = "OPEN %d s" % int(st["door_t"])
 		c = Ui.RED if st["door_t"] > 5.0 else Ui.AMBER
@@ -708,6 +780,12 @@ func _draw_bunker(s: Vector2) -> void:
 	_text(Vector2(x + 14, 152), "Upstairs: %d food, %d water" % [st["food"], st["water"]], 18, Ui.AMBER if mini(st["food"], st["water"]) == 0 else Ui.INK)
 	_text(Vector2(x + 14, 176), "Workbench: %d scrap" % st["scrap"], 18, Ui.INK)
 	var step: int = game.intel_step()
+	if st["after"]:
+		var done := 0
+		for pr: Dictionary in GD.projects():
+			done += 1 if game.built(pr["id"]) else 0
+		_text(Vector2(x + 14, 200), "Rebuilt: %d of %d" % [done, GD.projects().size()], 18, Ui.ACID)
+		return
 	_text(Vector2(x + 14, 200), "Intel: %d / %d" % [st["intel"], game.intel_goal(mini(step + 1, 3))] if step < 3 else "Intel: complete", 18, Ui.ACID)
 
 
@@ -766,6 +844,17 @@ func _draw_map(s: Vector2, me: Node3D) -> void:
 		var q: Vector2 = at.call(-108.0, -108.0)
 		face.draw_arc(q, 15, 0, TAU, 28, Ui.RED, 3.5)
 		_text(q + Vector2(0, -20), "THE CAVE", 15, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
+	if game.st["after"]:                 # what's been rebuilt (green) and what can be now (yellow)
+		for pr: Dictionary in GD.projects():
+			var w: Vector3 = GD.site(pr)[0]
+			var q: Vector2 = at.call(w.x, w.z) + (Vector2(9, -9) if pr.has("place") else Vector2.ZERO)
+			if game.built(pr["id"]):
+				face.draw_circle(q, 4.5, Color(0, 0, 0, 0.6))
+				face.draw_circle(q, 3.2, Color(0.3, 0.95, 0.4))
+			elif game.cant_build(pr["id"]) == "":
+				face.draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(0, 0, 0, 0.6))
+				face.draw_rect(Rect2(q - Vector2(2.6, 2.6), Vector2(5.2, 5.2)), GO)
+		_text(o + Vector2(size - 8, 22), "yellow: to rebuild    green: done", 14, Ui.INK, HORIZONTAL_ALIGNMENT_RIGHT)
 	if (game.st["drop"] as Vector3) != Vector3.ZERO:
 		var q: Vector2 = at.call(game.st["drop"].x, game.st["drop"].z)
 		face.draw_circle(q, 6, Ui.BLUE)
@@ -1229,10 +1318,23 @@ func the_end(stats: Dictionary, names: PackedStringArray, last: String) -> void:
 	var rows: Array = [Ui.label("THE FOG HAS LIFTED", 58, Ui.ACID), Ui.label(last, 24, Ui.INK, 700), Ui.label("SURVIVORS:  " + ", ".join(names), 28, Ui.AMBER, 700),
 		Ui.label("Won on day %d, after %d nights\n%d monsters killed\n%d raiders killed\n%s brought back from the dead" % [stats["day"], stats["nights"], stats["kills"], stats["raiders"], "Nobody" if stats["revives"] == 0 else ("1 person" if stats["revives"] == 1 else "%d people" % stats["revives"])], 22)]
 	if game.host:
-		rows.append(Ui.button("Play again", func() -> void:
+		rows.append(Ui.button("Keep going: rebuild the valley", func() -> void: game.go_on(), 420))
+		rows.append(Ui.label("Same bunker, same guns and levels. No fog. Explore, and build it back up.", 18, Ui.ACID, 700))
+		rows.append(Ui.button("Play again from day 1", func() -> void:
 			Net.restart({"difficulty": Net.cfg["difficulty"], "seed": randi() % 100000, "load": false}), 420))
+	else:
+		rows.append(Ui.label("%s can keep the game going: explore and rebuild the valley" % Net.player_name(1), 20, Ui.ACID, 700))
 	rows.append(Ui.button("Main menu", func() -> void: Net.leave(), 420))
 	_open("over", Ui.column(rows, 18))
+
+
+## The second ending: everything has been rebuilt. The game goes on behind this page.
+func rebuilt(stats: Dictionary, last: String) -> void:
+	_open("rebuilt", Ui.column([Ui.label("THE VALLEY LIVES AGAIN", 58, Ui.ACID), Ui.label(last, 24, Ui.INK, 700),
+		Ui.label("Rebuilt in %d day%s after the fog lifted, on day %d\n%d places lived in or open again, power on, and green in the trees" % [stats["days"], "" if int(stats["days"]) == 1 else "s", stats["day"],
+			GD.projects().filter(func(p: Dictionary) -> bool: return p.has("place")).size()], 24, Ui.AMBER, 700),
+		Ui.button("Stay a while", close_panel, 420),
+		Ui.button("Main menu", func() -> void: Net.leave(), 420)], 18))
 
 
 func open_pause() -> void:

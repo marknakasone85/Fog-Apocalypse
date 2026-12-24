@@ -8,6 +8,13 @@ const Cave := preload("res://scripts/game/cave.gd")
 const Ui := preload("res://scripts/game/ui.gd")
 
 ## The camera: [seconds, from, to, looks at from, looks at to]
+const BUILT_SHOTS := [
+	[6.0, Vector3(24, 11, 34), Vector3(12, 7, 27), Vector3(2, 1.5, 6), Vector3(0, 1.5, 4)],
+	[6.0, Vector3(-6, 3.2, 17), Vector3(-11, 2.4, 21), Vector3(-20, 1.6, 27), Vector3(-20, 1.5, 28)],
+	[6.0, Vector3(40, 3.0, 21), Vector3(34, 2.6, 23), Vector3(27, 1.8, 30), Vector3(27, 1.8, 31)],
+	[6.0, Vector3(-60, 14, 6), Vector3(-30, 9, 12), Vector3(30, 2, 22), Vector3(60, 2, 22)],
+	[7.0, Vector3(-44, 34, 74), Vector3(-30, 46, 96), Vector3(0, 0, 4), Vector3(0, 0, 0)],
+]
 const SHOTS := [
 	[7.0, Vector3(-52, 9, -50), Vector3(-44, 13, -42), Vector3(-80, 5, -80), Vector3(-80, 8, -80)],
 	[8.0, Vector3(-46, 17, 60), Vector3(-6, 13, 52), Vector3(-10, 2, 24), Vector3(8, 2, 6)],
@@ -23,11 +30,42 @@ var _crowd: Array = []
 var _shot := -1
 var _smoke_t := 0.0
 var _done := false
+var rebuilt := false            # the second ending: the valley lives again (no flash, no walk out, and the game goes on)
+var shots: Array = SHOTS
+var _was_busy := false
 
 
-func start(g: Node, s: Dictionary) -> void:
+func start(g: Node, s: Dictionary, second := false) -> void:
 	game = g
 	stats = s
+	rebuilt = second
+	if second:
+		shots = BUILT_SHOTS
+
+
+## Back to your own eyes (the host goes on with the game, or the pictures are over).
+func finish() -> void:
+	set_process(false)
+	for m: Array in _crowd:
+		(m[0] as Node3D).queue_free()
+	_crowd.clear()
+	if cam:
+		cam.queue_free()
+		cam = null
+	for id: int in game.people_nodes:
+		var p: Node3D = game.people_nodes[id]
+		if p != game.me and p.model:
+			p.model.visible = true
+	game.me.cam.current = true
+	game.me._hand.visible = true
+	game.me.busy = false
+	game.hud.visible = true
+	game.hud.face.visible = true
+	game.hud.post.visible = true
+	if rebuilt:
+		game.world.clear = 1.0
+		Sfx.music_play("battle")
+		Sfx.music_intensity(0.0)
 
 
 func _ready() -> void:
@@ -52,6 +90,10 @@ func _ready() -> void:
 	game.hud.close_panel()
 	game.me.busy = true
 	game.hud.telling = []
+	if rebuilt:
+		t = 1.6                     # (straight to the pictures, through a short fade)
+		white.color = Color(0, 0, 0, 0)
+		return
 	game.fx.boom(Cave.SOURCE + Vector3(0, 1.5, 0))
 	Sfx.play2d("explosion_big")
 	game.me.shake(2.0)
@@ -65,10 +107,10 @@ func _process(delta: float) -> void:
 		return
 	var at := t - 2.5
 	var i := 0
-	while i < SHOTS.size() and at > SHOTS[i][0]:
-		at -= SHOTS[i][0]
+	while i < shots.size() and at > shots[i][0]:
+		at -= shots[i][0]
 		i += 1
-	if i >= SHOTS.size():
+	if i >= shots.size():
 		if not _done:
 			_done = true
 			_credits()
@@ -77,12 +119,14 @@ func _process(delta: float) -> void:
 		_shot = i
 		if i == 0:
 			_set_the_scene()
-		words.text = Story.ENDING[i]
-	var s: Array = SHOTS[i]
+		words.text = (Story.REBUILT if rebuilt else Story.ENDING)[i]
+	var s: Array = shots[i]
 	var k: float = smoothstep(0.0, 1.0, at / s[0]) * 0.75 + at / s[0] * 0.25
 	cam.position = (s[1] as Vector3).lerp(s[2], k)
 	cam.look_at((s[3] as Vector3).lerp(s[4], k))
-	white.color.a = maxf(1.0 - at / 1.3, smoothstep(s[0] - 0.8, s[0], at) if i < SHOTS.size() - 1 else 0.0)
+	white.color.a = maxf(1.0 - at / 1.3, smoothstep(s[0] - 0.8, s[0], at) if i < shots.size() - 1 else 0.0)
+	if rebuilt:
+		return
 	game.world.clear = clampf((t - 2.5) / 13.0, 0.02, 1.0)
 	if i == 0:
 		_smoke_t -= delta
@@ -106,6 +150,8 @@ func _set_the_scene() -> void:
 	game.me._hand.visible = false
 	Sfx.music_play("menu")
 	Sfx.play2d("victory")
+	if rebuilt:
+		return
 	var ids: Array = Net.players.keys()
 	for i in ids.size():
 		var p: Node3D = game.people_nodes.get(ids[i])
@@ -123,6 +169,11 @@ func _set_the_scene() -> void:
 
 func _credits() -> void:
 	words.text = ""
+	if rebuilt:                          # the game goes on: your own eyes back, and a page to say what you did
+		finish()
+		game.hud.rebuilt(stats, Story.REBUILT[5])
+		queue_free()
+		return
 	game.hud.visible = true
 	game.hud.face.visible = false
 	var names: PackedStringArray = []

@@ -73,6 +73,9 @@ On a Mac, press **Allow** when it asks about your local network (see [INSTALL.md
 
 Six kinds of monster: the Stalker, the Crawler and the Brute, and from day 2 the Pale One (it only moves in the dark, and
 thermal can't see it), the Howler (it calls the others) and the Spitter (acid, from far off).
+Beat it and the fog lifts for good: then you can keep going under a blue sky, explore the whole valley and rebuild it
+(a garden, a well, the radio mast, homes for the families who come back, every shop and school on the map, the power, a
+wall and gate), while the last monsters die off and the green comes back.
 Every kill gives experience and a bounty in army rounds: ten levels, each one hitting harder with more health.
 A little map with a scanner sits in the corner of the screen: buildings, roads, friends, and every living thing
 within 45 m (red is hunting you). A yellow diamond on the map, the compass and in the world shows where the thing

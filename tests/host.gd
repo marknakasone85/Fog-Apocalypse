@@ -54,5 +54,18 @@ func run() -> void:
 	await wait(1.5)
 	game.win()
 	check("you both win", game.st["won"])
-	await wait(6.0)
+	await wait(5.0)
+	# the host keeps the game going: both are out in the clear air, and build together
+	game.vit[pal]["pack"]["scrap"] = 3
+	game.go_on()
+	await wait(0.5)
+	check("you keep going after the fog", game.st["after"] and not game.st["won"] and game.me.cam.current and not game.me.busy and not game.has_node("Finale"))
+	game.st["scrap"] = 8
+	put((GD.site(GD.project("garden"))[0] as Vector3) + Vector3(0, 0.05, 1.2))
+	await wait(0.3)
+	for i in 8:
+		game.do("build", "garden")
+	check("you plant the garden", game.built("garden"))
+	check("their scrap goes into the well", await until(func() -> bool: return int(game.st["built"].get("well", 0)) == 3 and game.vit[pal]["pack"]["scrap"] == 0, 20.0) >= 0.0, game.st["built"])
+	await wait(1.0)
 	check("they leave and the game goes on", await until(func() -> bool: return game.people_nodes.size() == 1, 40.0) >= 0.0 and game.vit.size() == 1)

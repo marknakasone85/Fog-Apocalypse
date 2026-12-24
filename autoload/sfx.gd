@@ -165,6 +165,7 @@ const SOUNDS := {
 	"vision": [4, 1, 22050, -12.0, 30.0, 3.0, 6000.0, "", 0.0],
 	"pickup": [4, 2, 22050, -9.0, 30.0, 3.0, 6000.0, "", 0.0],
 	"levelup": [4, 1, 22050, -7.0, 30.0, 3.0, 6000.0, "", 0.0],
+	"birds": [4, 1, 22050, -15.0, 100.0, 5.0, 9000.0, "", 0.0],
 	"hurt": [4, 3, 22050, -6.0, 40.0, 4.0, 5000.0, "", 0.15],
 	"rip": [4, 3, 22050, 0.0, 120.0, 8.0, 5000.0, "", 0.1],
 	"squelch": [4, 3, 22050, -5.0, 60.0, 4.0, 5000.0, "", 0.05],
@@ -214,7 +215,7 @@ const SOUNDS := {
 ## cycle apart both give an unbroken sound; it stops at most one cycle after the last call (or at once: stop2d).
 const HOLD := {}
 ## Loops for loop3d (a one-shot play of these would never stop, so play2d/play3d refuse them).
-const LOOP3D := {"wind": true, "hum": true, "breath": true, "screamer": true, "fire": true}
+const LOOP3D := {"wind": true, "hum": true, "breath": true, "screamer": true, "fire": true, "birds": true}
 const LOOPS_MAX := 16
 const LOOP_ALIVE := 0.25          # s: a loop whose loop3d calls stopped this long ago starts to fade
 const LOOP_FADE := 0.3            # s: fade out

@@ -515,6 +515,7 @@ static func old_body(parent: Node3D, at: Vector3, yaw: float, sd: int) -> void:
 	root.rotation.y = yaw
 	root.visible = Settings.gore
 	root.add_to_group("gore")
+	root.add_to_group("old_dead")          # (buried once people are back: rebuild.gd)
 	parent.add_child(root)
 	var who := {"id": ["assault", "scout", "engineer"][sd % 3], "camo": ["grey", "jungle", "desert"][sd % 3], "team": -1}
 	for e: Array in [["upper", Vector3(0, 0.13, -0.35), Vector3(-1.5, 0.2, 0)], ["lower", Vector3(0.15, 0.14, 0.55), Vector3(1.45, 0.3, 0)], ["armL", Vector3(-0.8, 0.06, -0.5), Vector3(1.5, 1.2, 0)],

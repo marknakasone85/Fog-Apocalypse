@@ -5,6 +5,8 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform vec4 roads[12];
 uniform int road_count = 0;
 uniform float road_z = 19.0;
+uniform float green = 0.0;         // after the fog: the grass comes back (0..1)
+uniform float mended = 0.0;        // and the roads are patched and painted as the valley is rebuilt (0..1)
 varying vec3 wpos;
 
 float hash12(vec2 p) {
@@ -34,14 +36,16 @@ void fragment() {
 	vec3 earth = mix(vec3(0.052, 0.042, 0.03), vec3(0.085, 0.072, 0.05), b);
 	vec3 grass = mix(vec3(0.075, 0.07, 0.034), vec3(0.11, 0.1, 0.055), b);
 	vec3 ash = vec3(0.13, 0.13, 0.115);
-	vec3 c = mix(earth, grass, smoothstep(0.38, 0.6, a + 0.3 * (b - 0.5)));
-	c = mix(c, ash, 0.6 * smoothstep(0.58, 0.8, fbm(p * 0.3 + 40.0)));
+	grass = mix(grass, mix(vec3(0.032, 0.08, 0.02), vec3(0.065, 0.135, 0.035), b), green);
+	float lawn = smoothstep(mix(0.38, 0.16, green), mix(0.6, 0.42, green), a + 0.3 * (b - 0.5));
+	vec3 c = mix(earth, grass, lawn);
+	c = mix(c, ash, 0.6 * (1.0 - green) * smoothstep(0.58, 0.8, fbm(p * 0.3 + 40.0)));
 	c *= 0.7 + 0.6 * f;
 	float rough = 0.96;
 	float bump = b * 0.5 + f * 0.12;
 	// puddles of the black rain
 	float pud = smoothstep(0.66, 0.7, fbm(p * 0.22 + 77.0));
-	c = mix(c, vec3(0.018, 0.02, 0.016), pud * 0.9);
+	c = mix(c, mix(vec3(0.018, 0.02, 0.016), vec3(0.03, 0.05, 0.065), green), pud * 0.9);
 	rough = mix(rough, 0.08, pud);
 	// the road runs along x
 	float wob = (noise(p * 0.4) - 0.5) * 0.5;
@@ -63,11 +67,11 @@ void fragment() {
 	float crack = smoothstep(0.47, 0.5, abs(noise(p * 0.75) - 0.5) + 0.47) ;
 	float cr = 1.0 - smoothstep(0.0, 0.035, abs(noise(p * 0.8 + 9.0) - 0.5));
 	vec3 tar = vec3(0.045, 0.045, 0.047) * (0.7 + 0.5 * f) * (0.8 + 0.4 * a);
-	float dash = step(fract(ra / 6.0), 0.5) * (1.0 - smoothstep(0.07, 0.1, rd)) * step(0.35, noise(p * 2.0));
-	float side = (1.0 - smoothstep(0.05, 0.08, abs(rd - 3.2))) * step(0.42, noise(p * 1.7 + 4.0));
-	tar = mix(tar, vec3(0.3, 0.28, 0.2), max(dash, side) * 0.7);
-	tar *= 1.0 - 0.65 * cr;
-	c = mix(c, tar, road * crack);
+	float dash = step(fract(ra / 6.0), 0.5) * (1.0 - smoothstep(0.07, 0.1, rd)) * mix(step(0.35, noise(p * 2.0)), 1.0, mended);
+	float side = (1.0 - smoothstep(0.05, 0.08, abs(rd - 3.2))) * mix(step(0.42, noise(p * 1.7 + 4.0)), 1.0, mended);
+	tar = mix(tar, mix(vec3(0.3, 0.28, 0.2), vec3(0.62, 0.6, 0.5), mended), max(dash, side) * 0.7);
+	tar *= 1.0 - 0.65 * cr * (1.0 - mended);
+	c = mix(c, tar, road * mix(crack, 1.0, mended));
 	rough = mix(rough, mix(0.8, 0.12, pud), road);
 	// the worn path from the bunker door to the road
 	float path = (1.0 - smoothstep(0.9, 1.7, abs(p.x + (noise(vec2(p.y * 0.3, 1.0)) - 0.5)))) * step(4.0, p.y) * step(p.y, road_z);

@@ -146,6 +146,36 @@ get this right")
 - *(filled in)* Raiders already drop a bag, so no bounty for them. Hard mode is not made easier on purpose: at level
   10 you hit 45% harder, about what a second player adds.
 
+## After the fog (asked, 2026-12-24: "One of the kids ended up beating it and getting the fog to go away. Maybe there could be an ending as well, and a chance to like explore and rebuild a little bit")
+- The ending used to stop at the credits. Now the host's end screen has **Keep going: rebuild the valley**: it's the
+  next morning, same bunker, same guns, levels and vehicles. Blue sky, birds, no masks, the door can stay open, and
+  you can see every place from far off. Days and nights go on (the nights are properly dark).
+- **The danger fades instead of vanishing** (the owner chose this over a fully peaceful valley): the first night has
+  about 60% of the usual monsters, then fewer each night, and from the fifth night none. Raiders still come now and
+  then (never more than three), and traders too.
+- **Rebuilding**, with scrap, by holding E at a yellow sign (scrap from your pack, or from the bench). Friends can
+  each put scrap into the same thing. The yellow marker always points at the next one:
+  - Garden (8): 2 food on the shelf every morning. Well (8): 2 water.
+  - Radio Mast (12, far to the north-west: take a vehicle): survivors hear it. A real trader every day.
+  - Old House, Farmhouse, Red House, Cabin (8 each, after the mast): a family moves into each, with a lamp at the
+    door and light in the windows at night, and brings 2 scrap every morning.
+  - Wall and Gate (24): right round the bunker's yard. The only way in is the gate.
+- **The whole map** (asked the same day: "the ending showing the whole map rebuilt and then people coming back and
+  nicer things... walk around and fix things and get the whole area back to like a modern state"):
+  - Every other place can be **opened again** once the mast works (6 scrap near the bunker, 8 far off): a green OPEN
+    board, a flag, a lamp, people outside. Most give something every morning (shop, market and barn: food; clinic and
+    hospital: a medikit; garage, depot and junkyard: scrap). The gas station's pumps never run dry, the police
+    station ends the raids, the checkpoint keeps false traders out.
+  - **Power** (12): a transformer by the road, and a lamp on every pole in the valley, lit at night.
+  - **Green comes back by itself** over three days: the grass, and leaves on the trees, one tree after another.
+  - As more is rebuilt the roads get patched and painted, the walls lose their grime, the old dead are buried, and
+    people walk the main road by day.
+  - The big map (M) shows what can be rebuilt (yellow) and what's done (green).
+- **A second, quieter ending** when all 25 are done: pictures of the valley, "THE VALLEY LIVES AGAIN", and then
+  you can stay.
+- *(filled in)* every project pays 60 experience to everybody; the settlers are for show (nothing hunts them);
+  the ground beyond the valley still kills.
+
 ## Three more monsters, and quicker repairs (asked, 2026-12-22: "try more diverse monsters and see how scary you can make things. we have night vision, thermal and a flash light. repairing vehicles seems to take a while")
 - The old three stay as they are (the owner is happy with them). Each new one is built round one of the tools:
   - **The Pale One** (torch): only at night. Bone white, no eyes, no voice. It only moves in the dark: a torch, a

@@ -61,4 +61,12 @@ func run() -> void:
 	check("the newer monsters are what they are on your computer too", kinds.get("shade", false) and kinds.get("howler", false) and kinds.get("spitter", false), kinds)
 	check("the host's kill gave you experience too", await until(func() -> bool: return int(game.my().get("xp", 0)) >= 8, 6.0) >= 0.0, game.my().get("xp", 0))
 	check("you see the ending", await until(func() -> bool: return game.has_node("Finale") and game.get_node("Finale").cam != null, 8.0) >= 0.0)
+	check("the host keeps going: you're out of the pictures, in clear air, mask off", await until(func() -> bool: return game.st["after"] and not game.has_node("Finale") and me.cam.current and not me.busy and game.world.clear >= 1.0 and not game.my()["on"] and not me.inside(), 12.0) >= 0.0, [game.st["after"], game.has_node("Finale"), me.busy])
+	check("you see the garden the host planted", await until(func() -> bool: return game.rebuild.get_node_or_null("garden/Garden") != null, 10.0) >= 0.0)
+	check("  ... and the sign for the well", game.rebuild._signs.has("well") and not game.rebuild._signs.has("home_farm"))
+	put((GD.site(GD.project("well"))[0] as Vector3) + Vector3(0, 0.05, 1.2))
+	await wait(0.4)
+	for i in 3:
+		game.do("build", "well")
+	check("your scrap goes into the well, and the sign counts it", await until(func() -> bool: return int(game.st["built"].get("well", 0)) == 3 and str((game.rebuild._signs["well"][0] as Label3D).text).contains("3 of 8"), 8.0) >= 0.0, game.st["built"])
 	await wait(2.0)

@@ -30,6 +30,15 @@ off), plain words on the screen, and the screen always says what to do now (`hud
   Monsters too: `Monster.end` 16 = drops, 32 = torn apart (`gore.beast`), 0 = melts (plasma, or gore switched off).
 - Monster voices are in `sounds_fog.gd` (shriek, wail, chitter, claw, roar, deathcry); `monster._voice()` says when.
   `tests/sound_dump.tscn -- --out=/folder --names=shriek,wail` writes them as .wav files.
+- After the fog (0.8.0): `st.after` (set by `game.go_on()`, the host's button on the end screen; `_ev "after"`),
+  `st.after_day`, `st.built` (project -> scrap put in), `st.rebuilt`. `GD.projects()` is the list (`GD.REBUILD`
+  plus an "open_<place>" for every place in `GD.REOPEN`); `game.green()` and `mended()` drive `world.set_life()`
+  (grass, leaves, road paint, `grime`); `game.built(id)`,
+  `cant_build(id)`, `_build()` (act "build"), `share()` (how many of the usual monsters are left: use it wherever
+  monsters are counted). `rebuild.gd` shows it all on every computer from `st.built` (signs, buildings, lamps,
+  settlers: for show only). Anything solid built by the bunker goes to `world.add_to_paths(kit)`: the host bakes the
+  middle path square again. `world.cycle` = days and nights under the clear sky. A rule that mentions the fog, masks
+  or intel needs an `st.after` branch (`hud._after()` is the whole advice list for it).
 - `cave.gd` (two height maps: roof and hill; mouth plug, curtain, lab, source), `egg.gd`, `mother.gd`, `finale.gd`,
   `scripts/data/story.gd` (every word of the story). `trader.gd`.
 - `car.gd` (driving, seats, what you see), `car_models.gd`, `scripts/data/vehicles.gd` (every number). The driver's computer
@@ -57,7 +66,7 @@ things for seconds on bad Wi-Fi):
   router eats broadcasts. A game that is heard for 6 s but never answers shows `Net.cant_reach()` under its button
   (`direct`, `warned`): this computer can't send to it (Local Network switch, VPN, guest Wi-Fi) or the host's
   firewall. Joining makes a NEW connection every 4 s for 24 s (`_try_again`). `NET_VERSION` also changes when what a
-  friend must do to join changes (fog-7: no code; fog-8: experience and levels; fog-9: new monsters).
+  friend must do to join changes (fog-7: no code; fog-8: experience and levels; fog-9: new monsters; fog-10: after the fog).
 - **A button that names an action must do it, and a test must press that button** (Goat War 2.1.5: the green JOIN
   button only opened a page, and every test called the function behind it). `--find` presses the list's own button.
 - `tell()` > `_ev` for things that must arrive (messages, the ending); sounds and flashes go by `_fx` and may be lost.
@@ -117,8 +126,9 @@ things for seconds on bad Wi-Fi):
   `--test=soak --speed=6 --day=3`: three days fast.
 - Flags (after `--`): `--solo --host --join=ip --port= --hour= --day= --speed= --difficulty= --seed= --no-foes --mute
   --probe --exit-after=S`. Always use `--profile=test_x` so the real save and settings aren't touched.
-- `tests/shots.sh <folder> "" shots2` (gore, cave, ending) `shots3` (gear, trader), `shots4` (vehicles, places, map)
-  and `shots5` (dead monsters, plasma). `POS=3200,2200 tests/shots.sh ...` opens the window off the screen.
+- `tests/shots.sh <folder> "" shots2` (gore, cave, ending) `shots3` (gear, trader), `shots4` (vehicles, places, map),
+  `shots5` (dead monsters, plasma) and `shots6` (after the fog). `tests/run.sh after` also opens the game it saved
+  (`afterload`); `--test=soak --after` is three fast days after the fog with everything built. `POS=3200,2200 tests/shots.sh ...` opens the window off the screen.
 - Other games may be running on this computer: keep window tests short, and never stop what you didn't start.
 
 ## Releases

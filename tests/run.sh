@@ -4,11 +4,16 @@
 #   tests/run.sh night traps     just these
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/fog-tests"; mkdir -p "$OUT"
-names=("$@"); (( $# )) || names=(paths explore vehicles bunker monsters night traps loot raiders cave gore gear trader hard flow sounds)
+names=("$@"); (( $# )) || names=(paths explore vehicles bunker monsters night traps loot raiders cave gore gear trader hard after flow sounds)
 for t in $names; do
   quiet=--no-foes; [[ $t == night ]] && quiet=--foes      # (the night test needs them to turn up by themselves)
   level=normal; [[ $t == hard ]] && level=hard
   rm -f "$HOME/Library/Application Support/Godot/app_userdata/Fog Apocalypse/bunker_test_$t.save"
+  if [[ $t == after ]]; then                      # (then the game it saved is opened again: afterload)
+    ( godot --headless --fixed-fps 60 --path . -- --solo --no-foes --test=after --profile=test_after --mute --exit-after=330 > "$OUT/after.log" 2>&1
+      godot --headless --fixed-fps 60 --path . -- --solo --no-foes --load --test=afterload --profile=test_after --mute --exit-after=120 > "$OUT/afterload.log" 2>&1 ) &
+    continue
+  fi
   if [[ $t == flow || $t == sounds ]]; then       # (these two aren't played inside a game)
     godot --headless --path . res://tests/$t.tscn -- --port=25950 --profile=test_$t --mute --exit-after=150 > "$OUT/$t.log" 2>&1 &
     continue
@@ -16,6 +21,7 @@ for t in $names; do
   godot --headless --fixed-fps 60 --path . -- --solo $quiet --difficulty=$level --test=$t --profile=test_$t --mute --exit-after=330 > "$OUT/$t.log" 2>&1 &
 done
 wait
+(( ${names[(I)after]} )) && names+=(afterload)
 bad=0
 for t in $names; do
   echo "== $t"

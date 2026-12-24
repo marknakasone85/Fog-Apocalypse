@@ -38,6 +38,16 @@ const LAST_LOG := [
 	"It's still growing, in the tank in front of you. Blow it up. Please.",
 ]
 
+## Over the pictures when the valley has been rebuilt.
+const REBUILT := [
+	"A wall, a well, a garden. Lights in the windows again.",
+	"They came over the hills when they heard the mast: a few at first, then families.",
+	"The shop opened. Then the school. Then the lamps came on along the road.",
+	"Green came back by itself, the way it does.",
+	"Nobody calls it the fog valley any more. They call it home.",
+	"You did more than live through it. You put it back.",
+]
+
 ## Over the pictures at the end.
 const ENDING := [
 	"The source is dead.",

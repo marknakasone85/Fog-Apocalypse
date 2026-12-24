@@ -52,6 +52,7 @@ static func make(name: String, v: int, rate: int, rng: RandomNumberGenerator) ->
 		"vision": return vision(rate, rng)
 		"pickup": return pickup(rate, rng)
 		"levelup": return levelup(rate)
+		"birds": return birds(rate, rng)
 		"hurt": return hurt(rate, rng)
 		"rip": return rip(rate, rng)
 		"squelch": return squelch(rate, rng)
@@ -507,6 +508,21 @@ static func levelup(rate: int) -> PackedFloat32Array:
 		b = S.tone(b, rate, 0.02 + i * 0.13, long, 0.38, notes[i], notes[i], 0.01, long * 0.6)
 		b = S.tone(b, rate, 0.02 + i * 0.13, long, 0.14, notes[i] * 2.0, notes[i] * 2.0, 0.01, long * 0.6)
 	return S.finish(b, rate, 0.7)
+
+
+## LOOP: birds, back in the valley once the fog has gone.
+static func birds(rate: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var b := S.make(9.0, rate)
+	var at := 0.3
+	while at < 8.2:
+		var f := rng.randf_range(2400.0, 4600.0)
+		var g := rng.randf_range(0.25, 0.7)
+		for i in rng.randi_range(2, 5):
+			var up := rng.randf() < 0.6
+			b = S.tone(b, rate, at, 0.07, g, f * (0.85 if up else 1.2), f * (1.25 if up else 0.8), 0.008, 0.03)
+			at += rng.randf_range(0.08, 0.14)
+		at += rng.randf_range(0.5, 1.4)
+	return S.finish_loop(b, 0.7)
 
 
 # ------------------------------------------------------------------ blood, guts and the cave (0.2.0)

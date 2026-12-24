@@ -21,6 +21,7 @@ const Trader := preload("res://scripts/game/trader.gd")
 const Gore := preload("res://scripts/game/gore.gd")
 const Story := preload("res://scripts/data/story.gd")
 const Finale := preload("res://scripts/game/finale.gd")
+const Rebuild := preload("res://scripts/game/rebuild.gd")
 const Fx := preload("res://scripts/game/fx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
 
@@ -28,6 +29,7 @@ var world: World
 var fx: Fx
 var gore: Gore
 var hud: Hud
+var rebuild: Rebuild
 var me: Player
 var diff: Dictionary = GD.DIFFICULTY["normal"]
 var host := true
@@ -41,7 +43,8 @@ var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DO
 	"fog": 0.0, "food": 4, "water": 4, "scrap": 6, "masks": 1, "medikits": 2, "vision": 1, "raid": 0, "over": false,
 	"intel": 0, "cave": false, "boss": -1.0, "mother": true, "log": false, "won": false, "kills": 0, "raiders": 0, "revives": 0,
 	"mods": {}, "flamer": false, "plasma": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0,
-	"cars": {}, "seen": {}, "pump": 4, "papers": {}, "met": {}}
+	"cars": {}, "seen": {}, "pump": 4, "papers": {}, "met": {},
+	"after": false, "after_day": 0, "built": {}, "rebuilt": false}       # after the fog: the day it lifted, scrap put into each project
 var density := 0.05
 var paused_by_me := false
 var _flares: Array = []         # [where, until (game time)]: light that stops a pale one
@@ -115,6 +118,10 @@ func _ready() -> void:
 	gore.name = "Gore"
 	add_child(gore)
 	world.build(int(Net.cfg["seed"]), host)
+	rebuild = Rebuild.new()
+	rebuild.name = "Rebuild"
+	rebuild.game = self
+	add_child(rebuild)
 	hud = Hud.new()
 	hud.name = "Hud"
 	hud.game = self
@@ -136,9 +143,9 @@ func _ready() -> void:
 		_was_night = is_night()
 	_people_changed()
 	if host:
-		for i in GD.day_monsters(st["day"]):
+		for i in int(GD.day_monsters(st["day"]) * share()):
 			_spawn_monster(false)
-		tell("msg", ["DAY %d. Find food and water before dark." % st["day"], "big"])
+		tell("msg", ["DAY %d. Find food and water before dark." % st["day"] if not st["after"] else "DAY %d. No fog. Rebuild the valley." % st["day"], "big"])
 		if int(st["day"]) == 1 and not Net.cfg["load"]:
 			tell("story", [Story.NOTICE])
 	else:
@@ -417,6 +424,10 @@ func _show_world(delta: float) -> void:
 		world.cave.open_up()
 	if not st["mother"] and world.cave.curtain:
 		world.cave.open_lab()
+	if st["after"]:                      # the fog has gone for good: clear air, and days and nights again
+		world.clear = 1.0
+	world.cycle = st["after"]
+	world.set_life(green(), mended())
 	density = world.show_time(st["hour"], vision, sees, edge, delta, st["fog"] if me and me.inside() else 0.0)
 	b.show_state({"door_open": st["door_open"], "door_hp": st["door_hp"], "broken": st["broken"], "shut": st["shut"], "fog": st["fog"], "food": st["food"],
 		"water": st["water"], "masks": st["masks"], "medikits": st["medikits"], "intel": st["intel"] * 9 / maxi(1, intel_goal(3)), "flamer": st["flamer"], "plasma": st["plasma"], "night": 1.0 - World.daylight(st["hour"]),
@@ -467,8 +478,13 @@ func _ambience(delta: float) -> void:
 	if v["on"] and not v["dead"]:
 		Sfx.loop3d("breath", "breath", at, 0.0, 1.35 if me.moving.length() > GD.WALK + 0.5 else 1.0)
 	var rad := 0.0 if ins and st["fog"] < 0.1 else 1.0
+	var quiet: bool = st["after"] and share() <= 0.0        # nothing left out there
+	if st["after"] and not ins and not is_night():
+		Sfx.loop3d("birds", "birds", at + Vector3(0, 6, 0), -4.0)
 	_geiger -= delta * (0.35 + 7.0 * rad)
-	if _geiger <= 0.0:
+	if _geiger <= 0.0 and st["after"]:
+		_geiger = 5.0
+	elif _geiger <= 0.0:
 		_geiger = randf_range(0.2, 2.0)
 		Sfx.play2d("geiger", -4.0 if rad > 0.5 else -10.0, randf_range(0.9, 1.1))
 	var close := 0.0
@@ -481,6 +497,10 @@ func _ambience(delta: float) -> void:
 			close = maxf(close, clampf(1.1 - d / 32.0, 0.0, 0.9))
 	Sfx.music_intensity(maxf(close, 0.22 if is_night() else 0.0))
 	_howl_t -= delta
+	if quiet:
+		_howl_t = 20.0
+		_chorus = 0
+		_scare_t = 30.0
 	if _howl_t <= 0.0:
 		_howl_t = randf_range(14.0, 30.0) if is_night() else randf_range(35.0, 80.0)
 		var a := randf() * TAU
@@ -557,10 +577,17 @@ func _clock(delta: float) -> void:
 	rate *= float(Settings.arg("speed", "1"))
 	var before: float = st["hour"]
 	st["hour"] = fmod(before + rate * delta, 24.0)
-	if before < GD.DUSK - 1.5 and st["hour"] >= GD.DUSK - 1.5:
+	if before < GD.DUSK - 1.5 and st["hour"] >= GD.DUSK - 1.5 and share() > 0.0:
 		tell("msg", ["It's getting dark. Get back to the bunker!", "warn"])
 	night = is_night()
-	if night and not _was_night:
+	if night and not _was_night and st["after"]:
+		_spawn_t = 4.0
+		if share() > 0.0:
+			tell("msg", ["NIGHT. The last of them still come out. Fewer every night.", "bad"])
+			tell("sound2", ["alarm", 0.0])
+		else:
+			tell("msg", ["Night. Nothing out there but the wind.", ""])
+	elif night and not _was_night:
 		_spawn_t = 4.0
 		tell("msg", ["NIGHT %d. They're hunting. Shut the door!" % st["day"], "bad"])
 		tell("sound2", ["alarm", 0.0])
@@ -572,13 +599,16 @@ func _clock(delta: float) -> void:
 func _morning() -> void:
 	var survived: int = st["day"]
 	st["day"] += 1
-	tell("morning", [survived])
 	_intel_tonight = 0
 	st["pump"] = 4
-	st["intel"] += 1
-	tell("msg", ["New stashes out there: other survivors hide what they can't carry.", ""])
-	tell("msg", ["You watched where they came from: +1 intel", ""])
-	var keep := GD.day_monsters(st["day"])
+	if st["after"]:
+		_after_morning()
+	else:
+		tell("morning", [survived])
+		st["intel"] += 1
+		tell("msg", ["New stashes out there: other survivors hide what they can't carry.", ""])
+		tell("msg", ["You watched where they came from: +1 intel", ""])
+	var keep := int(GD.day_monsters(st["day"]) * share())
 	var n := 0
 	for uid: int in foes:
 		var f: Foe = foes[uid]
@@ -617,6 +647,16 @@ func _morning() -> void:
 func _plan_day() -> void:
 	_raid_hour = -1.0
 	var day: int = st["day"]
+	if st["after"]:                      # people are still people: a gang now and then, and traders once they can hear you
+		if after_n() > 0 and randf() < 0.35 and not built("open_police"):
+			_raid_hour = randf_range(9.0, 17.5)
+		_trader_hour = -1.0
+		if built("radio") or randf() < 0.5:
+			_trader_hour = randf_range(8.5, 15.5)
+			if absf(_trader_hour - _raid_hour) < 1.5:
+				_trader_hour = _raid_hour - 2.0 if _raid_hour > 11.0 else _raid_hour + 2.0
+			_trader_fake = not built("open_checkpoint") and randf() < GD.FAKE_TRADER
+		return
 	if day == 2 or (day == 1 and Net.cfg["difficulty"] == "hard"):
 		_raid_hour = 13.0
 	elif day > 2 and randf() < 0.75:
@@ -630,6 +670,11 @@ func _plan_day() -> void:
 
 
 func _door_and_fog(delta: float) -> void:
+	_bang_t -= delta if st["after"] else 0.0
+	if st["after"]:                      # no fog to keep out any more
+		st["door_t"] = 0.0
+		st["fog"] = 0.0
+		return
 	var open: bool = st["door_open"] or st["broken"]
 	st["door_t"] = st["door_t"] + delta if open else 0.0
 	if st["door_t"] > GD.DOOR_LIMIT:
@@ -646,6 +691,8 @@ func _door_and_fog(delta: float) -> void:
 
 
 func in_fog(p: Player) -> bool:
+	if st["after"]:
+		return false
 	if p.riding != 0 and (cars[p.riding] as Car).air():
 		return false
 	return not p.inside() or st["fog"] > GD.FOG_HURTS
@@ -690,7 +737,7 @@ func _vitals(id: int, delta: float) -> void:
 		loss += 7.0
 	if loss > 0.0:
 		v["hp"] -= loss * delta
-		v["why"] = "the fog" if v["sick"] else "hunger and thirst"
+		v["why"] = "the fog" if v["sick"] else ("the dead land beyond the valley" if st["after"] and v["food"] > 0.0 and v["water"] > 0.0 else "hunger and thirst")
 	elif v["food"] > 35.0 and v["water"] > 35.0:
 		v["hp"] = minf(max_hp(id), v["hp"] + 0.9 * delta)
 	if v["hp"] <= 0.0:
@@ -780,11 +827,11 @@ func _population(delta: float) -> void:
 			n += 1
 	if is_night():
 		_spawn_t = randf_range(3.0, 7.0)
-		if n < GD.night_monsters(st["day"], vit.size(), diff["many"]):
+		if n < ceili(GD.night_monsters(st["day"], vit.size(), diff["many"]) * share()):
 			_spawn_monster(true)
 	else:
 		_spawn_t = randf_range(6.0, 12.0)
-		if n < GD.day_monsters(st["day"]):
+		if n < int(GD.day_monsters(st["day"]) * share()):
 			_spawn_monster(false)
 
 
@@ -990,7 +1037,7 @@ func _raids() -> void:
 	if _raid_hour < 0.0 or st["hour"] < _raid_hour or is_night() or Settings.has_arg("no-foes"):
 		return
 	_raid_hour = -1.0
-	start_raid(GD.raid_size(st["day"], vit.size(), diff["raid"]))
+	start_raid(GD.raid_size(st["day"], vit.size(), diff["raid"]) if not st["after"] else mini(3, GD.raid_size(3, vit.size(), diff["raid"])))
 
 
 func start_raid(n: int) -> void:
@@ -1410,11 +1457,11 @@ func _fill_cave() -> void:
 
 
 func _run_cave(delta: float) -> void:
-	if st["cave"] and not _filled and world.nav_ready:
+	if st["cave"] and not _filled and world.nav_ready and not st["after"]:
 		_filled = true
 		_fill_cave()
 	# the source won't go quietly: it keeps growing more of them until it's gone
-	if not st["mother"]:
+	if not st["mother"] and not st["after"]:
 		_grow_t -= delta
 		if _grow_t <= 0.0:
 			_grow_t = 9.0
@@ -1514,6 +1561,150 @@ func win() -> void:
 	Profile.clear_save()
 	_win_stats = {"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}
 	tell("win", [{"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}])
+
+
+# ================================================================= after the fog
+## The host, on the end screen: the game goes on. It's the next morning, the air is clean, and there's a valley to rebuild.
+func go_on() -> void:
+	if not host or not st["won"] or st["after"]:
+		return
+	st["won"] = false
+	st["after"] = true
+	st["day"] += 1
+	st["hour"] = 8.0
+	st["after_day"] = st["day"]
+	st["built"] = {}
+	st["rebuilt"] = false
+	st["fog"] = 0.0
+	st["door_t"] = 0.0
+	st["raid"] = 0
+	_was_night = false
+	_spawn_t = 20.0
+	for id: int in vit:
+		vit[id]["on"] = false
+		vit[id]["sick"] = false
+		vit[id]["food"] = maxf(vit[id]["food"], 60.0)
+		vit[id]["water"] = maxf(vit[id]["water"], 60.0)
+	_plan_day()
+	tell("after")
+	_save()
+
+
+## Days since the fog lifted (0 = the first day).
+func after_n() -> int:
+	return int(st["day"]) - int(st["after_day"])
+
+
+## How many of the usual monsters there still are: 1 while the fog lasts, then fewer every night, then none.
+func share() -> float:
+	return GD.after_share(after_n()) if st["after"] else 1.0
+
+
+func built(pid: String) -> bool:
+	var pr := GD.project(pid)
+	return not pr.is_empty() and int(st["built"].get(pid, 0)) >= int(pr["cost"])
+
+
+func homes() -> int:
+	var n := 0
+	for pr: Dictionary in GD.projects():
+		if str(pr["id"]).begins_with("home_") and built(pr["id"]):
+			n += 1
+	return n
+
+
+## How far the grass and the trees have come back (0..1): it takes about three days after the fog has gone.
+func green() -> float:
+	if not st["after"]:
+		return 0.0
+	return clampf((after_n() + clampf((st["hour"] - 6.0) / 14.0, 0.0, 1.0)) / 3.0, 0.04, 1.0)
+
+
+## How much of the valley has been rebuilt (0..1).
+func mended() -> float:
+	if not st["after"]:
+		return 0.0
+	var n := 0
+	for pr: Dictionary in GD.projects():
+		n += 1 if built(pr["id"]) else 0
+	return float(n) / GD.projects().size()
+
+
+## Why this can't be built yet ("" = it can).
+func cant_build(pid: String) -> String:
+	var pr := GD.project(pid)
+	if pr.is_empty() or not st["after"]:
+		return "Not yet"
+	if pr.has("needs") and not built(pr["needs"]):
+		return "Switch the %s on first: nobody knows you're here" % GD.project(pr["needs"])["name"]
+	if pid == "wall":
+		for c: int in st["cars"]:
+			var at: Vector3 = st["cars"][c]["pos"]
+			var r := GD.YARD
+			var edge := minf(minf(absf(at.x - r.position.x), absf(at.x - r.end.x)), minf(absf(at.z - r.position.y), absf(at.z - r.end.y)))
+			if r.grow(3.0).has_point(Vector2(at.x, at.z)) and edge < 3.0 and not (absf(at.x) < GD.GATE_W * 0.5 - 1.0 and at.z > 0.0):
+				return "The %s is in the way of the wall: move it" % V.ALL[st["cars"][c]["kind"]]["name"]
+	return ""
+
+
+## One piece of scrap goes into a project (E held next to its sign). From your pack, or from the bench in the bunker.
+func _build(id: int, v: Dictionary, p: Player, pid: String) -> void:
+	var pr := GD.project(pid)
+	if pr.is_empty() or built(pid) or not st["after"]:
+		return
+	var at: Vector3 = GD.site(pr)[0]
+	if p.global_position.distance_to(at) > 6.0:
+		return
+	var why := cant_build(pid)
+	if why != "":
+		tell("no", [why], id)
+		return
+	if v["pack"]["scrap"] > 0:
+		v["pack"]["scrap"] -= 1
+	elif st["scrap"] > 0:
+		st["scrap"] -= 1
+	else:
+		tell("no", ["You need scrap: crates, toolboxes and car boots have it"], id)
+		return
+	st["built"][pid] = int(st["built"].get(pid, 0)) + 1
+	sound("fix", at + Vector3.UP, -2.0, randf_range(0.85, 1.1))
+	if not built(pid):
+		return
+	tell("msg", ["BUILT: the %s. %s." % [pr["name"], str(pr["gives"]).left(1).to_upper() + str(pr["gives"]).substr(1)], "good"])
+	tell("sound2", ["victory", -8.0])
+	reward("build", pr["name"], id, 1.0)
+	for q: Dictionary in GD.projects():
+		if not built(q["id"]):
+			_save()
+			return
+	st["rebuilt"] = true
+	tell("rebuilt", [{"days": after_n() + 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"]}])
+	_save()
+
+
+## Every morning after the fog: what the garden, the well and the settlers have for you, and how the monsters are doing.
+func _after_morning() -> void:
+	var n := after_n()
+	tell("msg", ["MORNING. Day %d since the fog lifted." % (n + 1), "good"])
+	tell("sound2", ["victory", -8.0])
+	var sum := {"food": 2 if built("garden") else 0, "water": 2 if built("well") else 0, "scrap": 2 * homes(), "medikits": 0}
+	for pr: Dictionary in GD.projects():                 # and from every place that's open again
+		if built(pr["id"]):
+			for k: String in pr.get("morning", {}):
+				sum[k] += int(pr["morning"][k])
+	var got: PackedStringArray = []
+	for k: String in sum:
+		if sum[k] > 0:
+			st[k] += sum[k]
+			got.append("%d %s" % [sum[k], "medikit" + ("s" if sum[k] > 1 else "") if k == "medikits" else k])
+	if built("open_gas"):
+		st["pump"] = 12
+	if not got.is_empty():
+		tell("msg", ["From the valley this morning, in the bunker: " + ", ".join(got), ""])
+	if GD.after_share(n) <= 0.0 and GD.after_share(n - 1) > 0.0:
+		tell("msg", ["Nothing came out last night. Without the fog they couldn't live: they're gone.", "good"])
+	elif GD.after_share(n) > 0.0:
+		tell("msg", ["Fewer of them every night. Without the fog they're dying.", ""])
 
 
 ## A Fire Bomb in the air: the host works out where it lands, everybody watches it fly.
@@ -1681,6 +1872,9 @@ func _act(id: int, kind: String, arg: Variant) -> void:
 			if _near(p, Bunker.DOOR_POS) and not st["broken"]:
 				st["door_open"] = not st["door_open"]
 				sound("door_move", Bunker.DOOR_POS)
+		"build":
+			if typeof(arg) == TYPE_STRING:
+				_build(id, v, p, arg)
 		"fix":
 			if _near(p, Bunker.DOOR_POS) and st["door_hp"] < GD.DOOR_HP:
 				st["door_hp"] = minf(GD.DOOR_HP, st["door_hp"] + GD.DOOR_FIX * 0.25)
@@ -2435,9 +2629,28 @@ func _ev(what: String, a: Array) -> void:
 			Sfx.play2d("whisper")
 		"win":
 			st["won"] = true
+			_end_film()
 			var f := Finale.new()
 			f.name = "Finale"
 			f.start(self, a[0])
+			add_child(f)
+		"after":                             # the host chose to go on: out of the pictures, and out of the door
+			st["won"] = false
+			st["after"] = true
+			_end_film()
+			hud.close_panel()
+			Sfx.music_play("battle")
+			Sfx.music_intensity(0.0)
+			me.global_position = Vector3((Net.players.keys().find(multiplayer.get_unique_id()) - 1.5) * 1.4, 0.1, 9.0)
+			me.yaw = PI
+			hud.message("THE MORNING AFTER. No fog. No masks.", "big")
+			hud.message("Rebuild the valley: follow the yellow marker.", "good")
+		"rebuilt":
+			st["rebuilt"] = true
+			_end_film()
+			var f := Finale.new()
+			f.name = "Finale"
+			f.start(self, a[0], true)
 			add_child(f)
 		"morning":
 			hud.message("MORNING. You survived night %d" % a[0], "good")
@@ -2451,6 +2664,15 @@ func _ev(what: String, a: Array) -> void:
 			Sfx.play2d("defeat")
 			hud.telling = []
 			hud.game_over(a[0])
+
+
+## Any pictures still playing (the ending, the rebuilt valley) stop, and you get your own eyes back.
+func _end_film() -> void:
+	var f := get_node_or_null("Finale")
+	if f:
+		f.finish()
+		f.name = "FinaleOver"
+		f.queue_free()
 
 
 # ================================================================= the network

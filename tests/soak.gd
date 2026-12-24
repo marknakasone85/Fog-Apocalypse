@@ -14,6 +14,12 @@ func run() -> void:
 	game.add_trap("sensor", Vector3(3, 0, 12), 0.0)
 	st["cave"] = true
 	st["intel"] = 9
+	if Settings.has_arg("after"):             # the same, after the fog, with everything built (the wall above all)
+		st["won"] = true
+		game.go_on()
+		for pr: Dictionary in GD.projects():
+			st["built"][pr["id"]] = int(pr["cost"])
+		await wait(1.0)
 	var start: int = st["day"]
 	var n := 0
 	while st["day"] < start + 3 and n < 400:

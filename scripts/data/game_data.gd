@@ -1,8 +1,8 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.7.0"
-const NET_VERSION := "fog-9"
+const GAME_VERSION := "0.8.0"
+const NET_VERSION := "fog-10"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 
@@ -31,7 +31,7 @@ const HP := 100.0
 # ---------------------------------------------------------------- experience and levels
 ## What a kill is worth. The one who kills it gets all of it, everybody else alive gets half; a trap, fire or a blast
 ## is half for everybody. Each level makes your guns and knife hit harder and gives you more health.
-const XP := {"crawler": 15, "stalker": 25, "brute": 90, "shade": 45, "howler": 35, "spitter": 35, "raider": 40, "egg": 5, "fake": 40, "mother": 400}
+const XP := {"crawler": 15, "stalker": 25, "brute": 90, "shade": 45, "howler": 35, "spitter": 35, "raider": 40, "egg": 5, "fake": 40, "mother": 400, "build": 60}
 const BOUNTY := {"crawler": 1, "stalker": 1, "brute": 4, "shade": 2, "howler": 2, "spitter": 2}       # army rounds for the one who killed it
 const LEVEL_MAX := 10
 const LEVEL_DMG := 0.05
@@ -247,6 +247,73 @@ const LOOT := {
 }
 const CONTAINER_NAMES := {"fridge": "fridge", "cupboard": "cupboard", "shelf": "shelf", "crate": "crate", "toolbox": "toolbox", "medbox": "first-aid box", "locker": "locker", "trunk": "car boot"}
 const RESTOCK := 0.3              # each morning, this share of the empty ones has something in again
+
+# ---------------------------------------------------------------- after the fog: rebuilding
+## What can be built once the fog has lifted. "do" is how the screen puts it; "cost" is scrap; "at" is where you stand to build it (hold E);
+## "place" = a building from PLACES (the spot is worked out from its door: see site()); "needs" = another one first.
+const REBUILD := [
+	{"id": "garden", "do": "Plant a garden", "name": "Garden", "cost": 8, "at": Vector3(9.5, 0, 4.4), "gives": "2 food on the shelf every morning"},
+	{"id": "well", "do": "Dig a well", "name": "Well", "cost": 8, "at": Vector3(-9.5, 0, 2.6), "gives": "2 water on the shelf every morning"},
+	{"id": "radio", "do": "Get the Radio Mast working", "name": "Radio Mast", "cost": 12, "at": Vector3(-108.0, 0, -210.6), "gives": "survivors hear it and come; a trader every day"},
+	{"id": "home_oldhouse", "do": "Mend the Old House", "name": "Old House", "cost": 8, "place": "oldhouse", "needs": "radio", "gives": "a family moves in, and brings you scrap every morning"},
+	{"id": "home_farm", "do": "Mend the Farmhouse", "name": "Farmhouse", "cost": 8, "place": "farm", "needs": "radio", "gives": "a family moves in, and brings you scrap every morning"},
+	{"id": "home_redhouse", "do": "Mend the Red House", "name": "Red House", "cost": 8, "place": "redhouse", "needs": "radio", "gives": "a family moves in, and brings you scrap every morning"},
+	{"id": "home_cabin", "do": "Mend the Cabin", "name": "Cabin", "cost": 8, "place": "cabin", "needs": "radio", "gives": "a family moves in, and brings you scrap every morning"},
+	{"id": "wall", "do": "Build a wall and gate", "name": "Wall and Gate", "cost": 24, "at": Vector3(4.4, 0, 16.2), "gives": "the only way in is the gate"},
+	{"id": "power", "do": "Get the power back on", "name": "Power", "cost": 12, "at": Vector3(31.0, 0, 12.6), "gives": "street lamps all along the roads at night"},
+]
+## Every other place on the map can be opened again once the mast is working: [what you get (said on the screen),
+## what turns up in the bunker every morning]. "pump", "law" and "watch" are rules of their own (see game.gd).
+const REOPEN := {
+	"shop": ["1 food every morning", {"food": 1}], "gas": ["the pumps never run dry", {}], "clinic": ["a medikit every morning", {"medikits": 1}],
+	"garage": ["2 scrap every morning", {"scrap": 2}], "barn": ["2 food every morning", {"food": 2}], "school": ["the children are back at school", {}],
+	"police": ["law in the valley: no more raids", {}], "market": ["2 food and 1 water every morning", {"food": 2, "water": 1}],
+	"golf": ["somewhere to go on a Sunday", {}], "checkpoint": ["the road in is watched: no more false traders", {}], "depot": ["3 scrap every morning", {"scrap": 3}],
+	"motel": ["room for everybody who's still coming", {}], "church": ["a place to remember the ones who didn't make it", {}], "junkyard": ["4 scrap every morning", {"scrap": 4}],
+	"hospital": ["a medikit every morning", {"medikits": 1}], "station": ["the line to the next valley is open", {}],
+}
+const YARD := Rect2(-13.0, -11.0, 26.0, 25.5)       # the wall goes round this (x, z); the gate is in the middle of the front
+const GATE_W := 6.0
+const AFTER_NIGHTS := 4           # how many nights the last monsters keep coming once the fog has gone
+## Ground that's kept free of trees for what gets built later: [x, z, width, depth].
+const KEEP_CLEAR := [Rect2(6.6, -4.0, 5.8, 9.5), Rect2(-11.4, -1.6, 3.8, 5.2), Rect2(-14.2, -12.2, 2.4, 28.0), Rect2(11.8, -12.2, 2.4, 28.0),
+	Rect2(-14.2, -12.2, 28.4, 2.4), Rect2(-14.2, 13.3, 28.4, 2.4), Rect2(28.5, 8.6, 5.0, 5.4)]
+static var _projects: Array = []
+
+
+## Everything that can be rebuilt: REBUILD, and every place in REOPEN ("open_shop", ...).
+static func projects() -> Array:
+	if _projects.is_empty():
+		_projects = REBUILD.duplicate()
+		for q: Dictionary in PLACES:
+			if REOPEN.has(q["id"]):
+				_projects.append({"id": "open_" + str(q["id"]), "do": "Open the %s again" % q["name"], "name": q["name"], "cost": 8 if (q["pos"] as Vector2).length() > FAR else 6,
+					"place": q["id"], "needs": "radio", "gives": REOPEN[q["id"]][0], "morning": REOPEN[q["id"]][1]})
+	return _projects
+
+
+static func project(id: String) -> Dictionary:
+	for p: Dictionary in projects():
+		if p["id"] == id:
+			return p
+	return {}
+
+
+## Where a project is: for a house, [where you stand to build, where the door is, which way it faces].
+static func site(p: Dictionary) -> Array:
+	if not p.has("place"):
+		return [p["at"], p["at"], 0.0]
+	for q: Dictionary in PLACES:
+		if q["id"] == p["place"]:
+			var t := Transform3D(Basis(Vector3.UP, float(q["face"]) * PI * 0.5), Vector3(q["pos"].x, 0, q["pos"].y))
+			var hz: float = q["size"].y * 0.5
+			return [t * Vector3(2.4, 0, hz + 1.8), t * Vector3(0, 0, hz), float(q["face"]) * PI * 0.5]
+	return [Vector3.ZERO, Vector3.ZERO, 0.0]
+
+
+## How many of the usual monsters still turn up, n days after the fog went (1 = all, 0 = none).
+static func after_share(n: int) -> float:
+	return clampf(1.0 - float(n) / AFTER_NIGHTS, 0.0, 1.0) * 0.6
 
 # ---------------------------------------------------------------- difficulty
 const DIFFICULTY := {

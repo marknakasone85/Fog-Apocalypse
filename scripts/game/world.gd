@@ -14,6 +14,17 @@ const H := 3.0                  # room height
 var bunker: Bunker
 var cave: Cave
 var clear := 0.0                # the ending: 1 = the fog has lifted
+var cycle := false              # after the ending: days and nights under the clear sky (the ending itself is always noon)
+var _sky_mat: ProceduralSkyMaterial
+var _nav_src: NavigationMeshSourceGeometryData3D
+var _regions := {}              # square -> its NavigationRegion3D
+var _new_kits: Array = []       # things built later that the paths must go round (see add_to_paths)
+var poles: Array = []           # the top of every power pole along the roads (street lamps go on them: rebuild.gd)
+var _ground_mat: ShaderMaterial
+var _leaves: Array = []         # MultiMeshInstance3D: the leaves the trees grow once the fog has gone
+var _grass_green: Mesh
+var _grass_mms: Array = []      # every MultiMesh of grass made so far
+var _life := Vector2(-1, -1)    # what set_life() was last given
 var containers: Array = []      # {kind, pos, place, fixed}: things to search, index = id
 var kits: Array = []
 var env: Environment
@@ -104,7 +115,7 @@ static func daylight(hour: float) -> float:
 ## room: how much fog is in the room you're in. hour 0..24; vision 0 eyes, 1 night vision, 2 thermal; sees = how far the scope sees; far = extra thick (map edge)
 func show_time(hour: float, vision: int, sees: float, edge: float, _delta: float, room := 0.0) -> float:
 	if clear > 0.0:
-		return _clear_sky()
+		return _clear_sky(hour if cycle else 12.0, vision)
 	var d := daylight(hour)
 	var low := d * (1.0 - smoothstep(0.0, 1.0, clampf((minf(absf(hour - 6.3), absf(hour - 19.5))) / 1.6, 0.0, 1.0)))   # sunrise and sunset glow
 	var fogc := Color(0.06, 0.085, 0.08).lerp(Color(0.62, 0.64, 0.42), d).lerp(Color(0.75, 0.42, 0.2), low * 0.6)
@@ -154,36 +165,41 @@ func _the_dead() -> void:
 
 
 ## The fog has lifted: blue sky, sunshine, and you can see for miles.
-func _clear_sky() -> float:
+func _clear_sky(hour := 12.0, vision := 0) -> float:
 	var c := smoothstep(0.0, 1.0, clear)
 	if env.background_mode != Environment.BG_SKY:
 		var sky := Sky.new()
-		var sm := ProceduralSkyMaterial.new()
-		sm.sky_top_color = Color(0.16, 0.36, 0.72)
-		sm.sky_horizon_color = Color(0.72, 0.78, 0.8)
-		sm.ground_horizon_color = Color(0.6, 0.6, 0.5)
-		sm.ground_bottom_color = Color(0.2, 0.18, 0.12)
-		sm.sun_angle_max = 20.0
-		sky.sky_material = sm
+		_sky_mat = ProceduralSkyMaterial.new()
+		_sky_mat.sun_angle_max = 20.0
+		sky.sky_material = _sky_mat
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 		sun.directional_shadow_max_distance = 130.0
 		for g: GeometryInstance3D in _ranged:
 			g.visibility_range_end = 0.0
-	sun.rotation = Vector3(deg_to_rad(-26.0), deg_to_rad(-35.0), 0)
-	sun.light_color = Color(1.0, 0.9, 0.72)
-	sun.light_energy = lerpf(0.6, 2.1, c)
-	env.ambient_light_color = Color(0.62, 0.74, 0.9)
-	env.ambient_light_energy = lerpf(0.4, 0.75, c)
+	var d := daylight(hour)                # 1 = day, 0 = night (a moon, and stars you have to imagine)
+	var low := d * (1.0 - smoothstep(0.0, 1.0, clampf((minf(absf(hour - 6.3), absf(hour - 19.5))) / 1.6, 0.0, 1.0)))
+	_sky_mat.sky_top_color = Color(0.012, 0.02, 0.05).lerp(Color(0.16, 0.36, 0.72), d)
+	_sky_mat.sky_horizon_color = Color(0.04, 0.06, 0.1).lerp(Color(0.72, 0.78, 0.8), d).lerp(Color(0.95, 0.55, 0.3), low * 0.7)
+	_sky_mat.ground_horizon_color = Color(0.03, 0.04, 0.06).lerp(Color(0.6, 0.6, 0.5), d).lerp(Color(0.8, 0.5, 0.3), low * 0.6)
+	_sky_mat.ground_bottom_color = Color(0.01, 0.012, 0.015).lerp(Color(0.2, 0.18, 0.12), d)
+	if cycle:
+		sun.rotation = Vector3(deg_to_rad(-lerpf(lerpf(55.0, 48.0, d), 16.0, low)), deg_to_rad(lerpf(-40.0, 60.0, clampf((hour - 6.0) / 14.0, 0.0, 1.0)) if d > 0.02 else 140.0), 0)
+	else:
+		sun.rotation = Vector3(deg_to_rad(-26.0), deg_to_rad(-35.0), 0)
+	sun.light_color = Color(0.5, 0.62, 0.85).lerp(Color(1.0, 0.9, 0.72), d).lerp(Color(1.0, 0.6, 0.3), low)
+	sun.light_energy = lerpf(0.6, lerpf(0.22, 2.1, d), c) + lightning * 2.0
+	env.ambient_light_color = Color(0.3, 0.4, 0.62).lerp(Color(0.62, 0.74, 0.9), d)
+	env.ambient_light_energy = lerpf(0.4, lerpf(0.16, 0.75, d), c) + (0.45 * (1.0 - d) if vision == 1 else 0.0)
 	var density := lerpf(0.05, 0.0022, c)
 	if env.volumetric_fog_enabled:
 		env.volumetric_fog_density = density
 		env.volumetric_fog_albedo = Color(0.9, 0.9, 0.85)
-		env.volumetric_fog_emission = Color(0.6, 0.65, 0.6)
-		env.volumetric_fog_emission_energy = lerpf(0.34, 0.25, c)
+		env.volumetric_fog_emission = Color(0.1, 0.13, 0.2).lerp(Color(0.6, 0.65, 0.6), d)
+		env.volumetric_fog_emission_energy = lerpf(0.34, lerpf(0.05, 0.25, d), c)
 		env.volumetric_fog_length = lerpf(72.0, 200.0, c)
 	else:
-		env.fog_light_color = Color(0.7, 0.75, 0.75)
+		env.fog_light_color = Color(0.06, 0.08, 0.12).lerp(Color(0.7, 0.75, 0.75), d)
 		env.fog_depth_begin = lerpf(8.0, 70.0, c)
 		env.fog_depth_end = lerpf(46.0, 400.0, c)
 	return density
@@ -205,6 +221,7 @@ func _ground() -> void:
 		segs.append(Vector4(r[0].x, r[0].y, r[1].x, r[1].y))
 	m.set_shader_parameter("roads", segs)
 	m.set_shader_parameter("road_count", segs.size())
+	_ground_mat = m
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -702,6 +719,7 @@ func _poles() -> void:
 			k.b.cyl(p, p + off * 8.0 + Vector3(0, 8, 0), 0.13, 8)
 			k.collide(p + Vector3(0, 2, 0), Vector3(0.3, 4, 0.3))
 			var top := p + off * 7.4 + Vector3(0, 7.45, 0)
+			poles.append(top)
 			k.look(top, Vector3(0.12, 0.12, 0.12) + across * 2.1)
 			if i > 0 and i % 5 != 0:
 				k.mat(Color(0.03, 0.03, 0.03), "plain", 0.8)
@@ -770,6 +788,9 @@ func _free(p: Vector2, gap: float) -> bool:
 			return false
 	if (absf(p.x) < 8.5 + gap and absf(p.y) < 8.0 + gap) or (absf(p.x) < 4.0 and p.y > 0.0 and p.y < ROAD_Z):
 		return false
+	for r: Rect2 in GD.KEEP_CLEAR:                               # what gets built there after the fog
+		if r.grow(gap * 0.4).has_point(p):
+			return false
 	for q: Dictionary in GD.PLACES:
 		var c: Vector2 = q["pos"]
 		var s: Vector2 = q["size"]
@@ -802,7 +823,16 @@ func _trees() -> void:
 		n += 1
 	kits.append(k)
 	for i in 4:
-		_scatter(_tree_mesh(i), spots[i], "Trees%d" % i, false)
+		var tips: Array = []
+		_scatter(_tree_mesh(i, tips), spots[i], "Trees%d" % i, false)
+		var before := get_child_count()
+		_scatter(_leaf_mesh(i, tips), spots[i], "Leaves%d" % i, false)
+		for j in range(before, get_child_count()):          # (not there until the fog has gone: see set_life)
+			var lm := get_child(j) as MultiMeshInstance3D
+			lm.visible = false
+			_ranged.erase(lm)
+			lm.visibility_range_end = 190.0
+			_leaves.append(lm)
 	# rocks
 	var rocks: Array = []
 	for i in 300:
@@ -816,18 +846,31 @@ func _trees() -> void:
 	_scatter(rb.commit("rock"), rocks, "Rocks", false)
 
 
-func _tree_mesh(variant: int) -> Mesh:
+func _tree_mesh(variant: int, tips: Array = []) -> Mesh:
 	var r := RandomNumberGenerator.new()
 	r.seed = 400 + variant
 	var b := Kit.MM.MB.new()
 	b.dirt_top = 0.8
 	b.raw(Color(0.17, 0.15, 0.13), 0.95)
 	b.col.a = 0.4
-	_branch(b, r, Vector3.ZERO, Vector3(r.randf_range(-0.08, 0.08), 1, r.randf_range(-0.08, 0.08)).normalized(), r.randf_range(3.0, 4.0), 0.17, 0)
+	_branch(b, r, Vector3.ZERO, Vector3(r.randf_range(-0.08, 0.08), 1, r.randf_range(-0.08, 0.08)).normalized(), r.randf_range(3.0, 4.0), 0.17, 0, tips)
 	return b.commit("tree%d" % variant)
 
 
-func _branch(b, r: RandomNumberGenerator, at: Vector3, dir: Vector3, length: float, rad: float, deep: int) -> void:
+## Clumps of leaves on the ends of that tree's branches (a few big ones: there are five hundred trees).
+func _leaf_mesh(variant: int, tips: Array) -> Mesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = 900 + variant
+	var b := Kit.MM.MB.new()
+	b.dirt = 0.0
+	var step := maxi(1, tips.size() / 9)
+	for i in range(0, tips.size(), step):
+		b.raw(Color(0.1, 0.26, 0.07).lerp(Color(0.2, 0.38, 0.1), r.randf()), 0.95)
+		b.sphere(tips[i], r.randf_range(0.55, 0.95), 6, 4, Vector3(1.0, 0.75, 1.0))
+	return b.commit("leaves%d" % variant)
+
+
+func _branch(b, r: RandomNumberGenerator, at: Vector3, dir: Vector3, length: float, rad: float, deep: int, tips: Array = []) -> void:
 	var p := at
 	var d := dir
 	var segs := 3 if deep < 2 else 2
@@ -840,7 +883,9 @@ func _branch(b, r: RandomNumberGenerator, at: Vector3, dir: Vector3, length: flo
 		if deep < 3 and (i > 0 or deep > 0):
 			for j in (2 if deep < 2 else 1):
 				var side := Vector3(r.randf_range(-1, 1), r.randf_range(0.15, 0.8), r.randf_range(-1, 1)).normalized()
-				_branch(b, r, p, (d * 0.5 + side).normalized(), length * r.randf_range(0.42, 0.62), rad * 0.5, deep + 1)
+				_branch(b, r, p, (d * 0.5 + side).normalized(), length * r.randf_range(0.42, 0.62), rad * 0.5, deep + 1, tips)
+	if deep >= 2:
+		tips.append(p)
 
 
 func _scatter(mesh: Mesh, at: Array, n: String, shadow: bool) -> void:
@@ -889,6 +934,38 @@ func _grass() -> void:
 		b.tri(o - side, o + side, o + lean, -Vector3(side.z, -0.2, -side.x))
 	_grass_mesh = b.commit("grass")
 	_grass_mesh.surface_set_material(0, Kit.material())
+	# the same tufts, green: what grows once the fog has gone
+	var g := Kit.MM.MB.new()
+	g.dirt = 0.0
+	r.seed = 77
+	for i in 12:
+		g.raw(Color(0.14, 0.34, 0.08).lerp(Color(0.26, 0.46, 0.12), r.randf()), 0.98)
+		var a := r.randf() * TAU
+		var o := Vector3(cos(a), 0, sin(a)) * r.randf() * 0.2
+		var lean := Vector3(r.randf_range(-0.16, 0.16), r.randf_range(0.2, 0.5), r.randf_range(-0.16, 0.16))
+		var side := Vector3(cos(a + 1.2), 0, sin(a + 1.2)) * 0.014
+		g.tri(o - side, o + side, o + lean, Vector3(side.z, 0.2, -side.x))
+		g.tri(o - side, o + side, o + lean, -Vector3(side.z, -0.2, -side.x))
+	_grass_green = g.commit("grass_green")
+	_grass_green.surface_set_material(0, Kit.material())
+
+
+## After the fog. green: how far the grass and the trees have come back (0..1, it takes days); mended: how much of
+## the valley has been rebuilt (0..1: the roads get patched and painted, the walls lose their grime).
+func set_life(green: float, mended: float) -> void:
+	if absf(green - _life.x) < 0.01 and absf(mended - _life.y) < 0.01:
+		return
+	_life = Vector2(green, mended)
+	_ground_mat.set_shader_parameter("green", green)
+	_ground_mat.set_shader_parameter("mended", mended)
+	Kit.material().set_shader_parameter("grime", lerpf(1.0, 0.3, mended))
+	var lush := green > 0.5
+	for mm: MultiMesh in _grass_mms:
+		mm.mesh = _grass_green if lush and _grass_green else _grass_mesh
+	var grown := smoothstep(0.25, 1.0, green)                  # the trees come into leaf one by one
+	for lm: MultiMeshInstance3D in _leaves:
+		lm.visible = grown > 0.0
+		lm.multimesh.visible_instance_count = ceili(lm.multimesh.instance_count * grown)
 
 
 const CELL := 22.0
@@ -922,7 +999,8 @@ func _grass_cell(cx: int, cz: int) -> void:
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _grass_mesh
+	mm.mesh = _grass_green if _life.x > 0.5 and _grass_green else _grass_mesh
+	_grass_mms.append(mm)
 	mm.instance_count = at.size()
 	for i in at.size():
 		mm.set_instance_transform(i, at[i])
@@ -937,6 +1015,7 @@ func _grass_cell(cx: int, cz: int) -> void:
 # ---------------------------------------------------------------- the paths the monsters walk (host only)
 func _bake() -> void:
 	var src := NavigationMeshSourceGeometryData3D.new()
+	_nav_src = src
 	var e := GD.HALF - 1.0
 	src.add_faces(PackedVector3Array([Vector3(-e, 0, -e), Vector3(e, 0, -e), Vector3(e, 0, e), Vector3(-e, 0, -e), Vector3(e, 0, e), Vector3(-e, 0, e)]), Transform3D.IDENTITY)
 	bunker.kit.nav_faces(src)
@@ -954,22 +1033,37 @@ func _bake() -> void:
 	tiles.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.length_squared() < q.length_squared())
 	_tiles_left = tiles.size()
 	for c: Vector2 in tiles:
-		var nm := NavigationMesh.new()
-		nm.cell_size = 0.25
-		nm.cell_height = 0.1            # (fine enough that the stairs never turn into a wall)
-		nm.agent_radius = 0.5
-		nm.agent_height = 1.8
-		nm.agent_max_climb = 0.3
-		nm.agent_max_slope = 42.0
-		nm.region_min_size = 6.0
-		nm.edge_max_length = 12.0
-		nm.border_size = 2.0
-		nm.filter_baking_aabb = AABB(Vector3((c.x - 0.5) * size - 2.0, -3.0, (c.y - 0.5) * size - 2.0), Vector3(size + 4.0, 26.0, size + 4.0))
+		var nm := _tile_mesh(c, size)
 		var reg := NavigationRegion3D.new()
 		reg.name = "Paths_%d_%d" % [int(c.x), int(c.y)]
 		add_child(reg)
+		_regions[c] = reg
 		NavigationServer3D.region_set_use_async_iterations(reg.get_rid(), false)      # (in the background they sometimes never arrive)
 		NavigationServer3D.bake_from_source_geometry_data_async(nm, src, _tile_done.bind(reg, nm))
+
+
+func _tile_mesh(c: Vector2, size := 88.0) -> NavigationMesh:
+	var nm := NavigationMesh.new()
+	nm.cell_size = 0.25
+	nm.cell_height = 0.1            # (fine enough that the stairs never turn into a wall)
+	nm.agent_radius = 0.5
+	nm.agent_height = 1.8
+	nm.agent_max_climb = 0.3
+	nm.agent_max_slope = 42.0
+	nm.region_min_size = 6.0
+	nm.edge_max_length = 12.0
+	nm.border_size = 2.0
+	nm.filter_baking_aabb = AABB(Vector3((c.x - 0.5) * size - 2.0, -3.0, (c.y - 0.5) * size - 2.0), Vector3(size + 4.0, 26.0, size + 4.0))
+	return nm
+
+
+## Something solid has been built by the bunker after the world was made (a wall, a well): the paths in the middle
+## square are worked out again, in the background, and swapped in. Only the host has paths.
+func add_to_paths(k: Kit) -> void:
+	if _nav_src == null:
+		return
+	_new_kits.append(k)
+	set_physics_process(true)
 
 
 func _tile_done(reg: NavigationRegion3D, nm: NavigationMesh) -> void:
@@ -992,4 +1086,11 @@ func _physics_process(_delta: float) -> void:
 	if _baked and not nav_ready:
 		var p := NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(0, 0, 8), Vector3(0, 0, 2), true)
 		nav_ready = not p.is_empty() and p[-1].distance_to(Vector3(0, 0, 2)) < 1.0
-		set_physics_process(not nav_ready)
+	if nav_ready and _tiles_left <= 0 and not _new_kits.is_empty():      # (never while a bake is still reading the triangles)
+		for k: Kit in _new_kits:
+			k.nav_faces(_nav_src)
+		_new_kits.clear()
+		_tiles_left += 1
+		var nm := _tile_mesh(Vector2.ZERO)
+		NavigationServer3D.bake_from_source_geometry_data_async(nm, _nav_src, _tile_done.bind(_regions[Vector2.ZERO], nm))
+	set_physics_process(not nav_ready or not _new_kits.is_empty())
