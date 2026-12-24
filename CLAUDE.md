@@ -28,6 +28,12 @@ off), plain words on the screen, and the screen always says what to do now (`hud
 - `hud.gd`, `ui.gd`, `scripts/menu/menu.gd`; `shaders/screen.gdshader` = night vision, thermal, mask, hurt.
 - `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
   Monsters too: `Monster.end` 16 = drops, 32 = torn apart (`gore.beast`), 0 = melts (plasma, or gore switched off).
+- Killed by a monster (0.9.0): the host's `_die(id, why, foe)` writes `vit[id]["by"]` = {n, kind, uid, pack, scene}
+  (`_killers`; `n` counts deaths so each computer shows each once) and `_feast` puts the killer and up to
+  `GD.DEATH.most` others into `Monster.FEED`. Every computer then plays `death.gd` from `game._show_bodies`: it moves
+  the body in step with `monster_model._kill(k)` (same clock: `game.death_of(uid).t`), tears it at `GD.DEATH.rip`
+  (`player.tear_at`), and has the dead player's camera (`death.view`). `hud._draw_killers` + `_killers_picture`
+  (a SubViewport with the real models) say what did it. `_scene_t` holds back "the fog wins". `tests/run.sh death`.
 - Monster voices are in `sounds_fog.gd` (shriek, wail, chitter, claw, roar, deathcry); `monster._voice()` says when.
   `tests/sound_dump.tscn -- --out=/folder --names=shriek,wail` writes them as .wav files.
 - After the fog (0.8.0): `st.after` (set by `game.go_on()`, the host's button on the end screen; `_ev "after"`),
@@ -67,7 +73,7 @@ things for seconds on bad Wi-Fi):
   router eats broadcasts. A game that is heard for 6 s but never answers shows `Net.cant_reach()` under its button
   (`direct`, `warned`): this computer can't send to it (Local Network switch, VPN, guest Wi-Fi) or the host's
   firewall. Joining makes a NEW connection every 4 s for 24 s (`_try_again`). `NET_VERSION` also changes when what a
-  friend must do to join changes (fog-7: no code; fog-8: experience and levels; fog-9: new monsters; fog-10: after the fog).
+  friend must do to join changes (fog-7: no code; fog-8: experience and levels; fog-9: new monsters; fog-10: after the fog; fog-11: death scenes, a new monster mode).
 - **A button that names an action must do it, and a test must press that button** (Goat War 2.1.5: the green JOIN
   button only opened a page, and every test called the function behind it). `--find` presses the list's own button.
 - `tell()` > `_ev` for things that must arrive (messages, the ending); sounds and flashes go by `_fx` and may be lost.
@@ -128,7 +134,7 @@ things for seconds on bad Wi-Fi):
 - Flags (after `--`): `--solo --host --join=ip --port= --hour= --day= --speed= --difficulty= --seed= --no-foes --mute
   --probe --exit-after=S`. Always use `--profile=test_x` so the real save and settings aren't touched.
 - `tests/shots.sh <folder> "" shots2` (gore, cave, ending) `shots3` (gear, trader), `shots4` (vehicles, places, map),
-  `shots5` (dead monsters, plasma) and `shots6` (after the fog). `tests/run.sh after` also opens the game it saved
+  `shots5` (dead monsters, plasma), `shots6` (after the fog) and `shots7` (death scenes). `tests/run.sh after` also opens the game it saved
   (`afterload`); `skip` and `won`/`wonload` start from the main menu's own buttons (`--press="Text,Text"`); `--test=soak --after` is three fast days after the fog with everything built. `POS=3200,2200 tests/shots.sh ...` opens the window off the screen.
 - Other games may be running on this computer: keep window tests short, and never stop what you didn't start.
 

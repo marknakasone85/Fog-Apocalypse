@@ -4,7 +4,7 @@
 #   tests/run.sh night traps     just these
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/fog-tests"; mkdir -p "$OUT"
-names=("$@"); (( $# )) || names=(paths explore vehicles bunker monsters night traps loot raiders cave gore gear trader hard after skip won flow sounds)
+names=("$@"); (( $# )) || names=(paths explore vehicles bunker monsters night traps loot raiders cave gore gear trader hard death after skip won flow sounds)
 for t in $names; do
   quiet=--no-foes; [[ $t == night ]] && quiet=--foes      # (the night test needs them to turn up by themselves)
   level=normal; [[ $t == hard ]] && level=hard

@@ -50,7 +50,12 @@ func run() -> void:
 	check("hold E and they're back up", up > 2.0, "%.1f s" % up)
 	game.do("ping", Vector3(4, 0, 20))
 	check("your gun gets the host's silencer", await until(func() -> bool: return me.gun() == "rifle" and game.gun_stats("rifle").get("quiet", false) or not game.st["mods"].is_empty(), 6.0) >= 0.0)
-	check("you're ripped apart, and you see it", await until(func() -> bool: return me.torn_shown == 2 and game.gore._bodies.size() >= 1, 6.0) >= 0.0)
+	check("a stalker kills you: you see its face through your own eyes", await until(func() -> bool: return is_instance_valid(me.death) and me.death._own_eyes() and me.death.t > 0.5, 8.0) >= 0.0)
+	var took: Node3D = me.death.foe if is_instance_valid(me.death) else null
+	check("  ... it's the one the host says, and it's busy with you", took != null and took.kind == "stalker" and took.mode == Monster.FEED and int(game.my()["by"]["uid"]) == took.uid and game.death_of(took.uid) == me.death,
+		game.my().get("by"))
+	check("you're ripped apart, and you see it", await until(func() -> bool: return me.torn_shown == 2 and game.gore._bodies.size() >= 1, 8.0) >= 0.0)
+	check("  ... from outside by then", is_instance_valid(me.death) and not me.death._own_eyes() and me.cam.global_position.distance_to(me.global_position) > 1.5)
 	check("and put back together", await until(func() -> bool: return not game.my()["dead"] and me.torn_shown == 0, 6.0) >= 0.0)
 	check("the cave's open for you too, with the Mother in it", await until(func() -> bool: return game.world.cave.plug == null and game.foes.values().any(func(f: Node) -> bool: return f.kind == "mother"), 6.0) >= 0.0)
 	check("the lab opens", await until(func() -> bool: return game.world.cave.curtain == null, 6.0) >= 0.0)

@@ -333,6 +333,89 @@ static func animate(m: Node3D, st: Dictionary, delta: float) -> void:
 					var s := -1.0 if lr == "L" else 1.0
 					(p["arm" + lr] as Node3D).rotation = Vector3(-0.3, 0, s * 0.85)
 					(p["fore" + lr] as Node3D).rotation = Vector3(0.5, 0, 0)
+	if float(st.get("kill", -1.0)) >= 0.0:
+		_kill(p, st["kill"], st.get("lead", false))
+
+
+## How high a brute has you, 0 (on the ground) to 1 (over its head), k seconds into killing you: up, down, up, down.
+## death.gd moves your body by the same number.
+static func slam(k: float) -> float:
+	return smoothstep(0.45, 1.05, k) * (1.0 - smoothstep(1.3, 1.42, k)) + smoothstep(1.7, 2.2, k) * (1.0 - smoothstep(2.26, 2.38, k))
+
+
+## Killing somebody. k: seconds since it began (the times are GD.DEATH's: it comes apart at 3.3, the roar is at 4.5).
+## lead: it's the one doing it, and death.gd moves the body in step with this. The others (and every one of them when
+## gore is off) just crouch over what's on the ground and claw at it.
+##   stalker, pale one, howler: picks you up by the chest, looks at you, puts a hand through you, pulls you in two
+##   crawler, spitter: on top of you, front legs going like a sewing machine, then rears up for the last one
+##   brute: over its head and down onto the ground, twice, then both fists
+static func _kill(p: Dictionary, k: float, lead: bool) -> void:
+	var head: Node3D = p["head"]
+	var hips: Node3D = p["hips"]
+	var roar := smoothstep(4.5, 4.8, k) * (1.0 - smoothstep(5.5, 5.8, k)) if lead else 0.0
+	if p["kind"] == "crawler":
+		var rear := smoothstep(3.05, 3.25, k) * (1.0 - smoothstep(3.3, 3.45, k)) if lead else 0.0
+		var busy := 1.0 - roar
+		for i in 4:
+			var leg: Node3D = p["leg%d" % i]
+			var front := 1.0 if i < 2 else 0.0
+			var q := k * 15.0 + i * PI
+			leg.rotation = Vector3(lerpf(0.2, 0.95, front) * sin(q) * busy - 0.85 * rear * front, 0, 0)
+			leg.position.y = 0.02 + 0.16 * maxf(0.0, sin(q)) * busy * front
+		hips.position = Vector3(0, p["hip_y"] + 0.05 * absf(sin(k * 15.0)) * busy + 0.32 * rear, -0.2 + 0.12 * rear)
+		hips.rotation = Vector3(0.38 - 0.8 * rear - 0.55 * roar, 0.24 * sin(k * 21.0) * smoothstep(3.4, 3.7, k) * busy, 0)
+		head.rotation = Vector3(-0.45 - 0.25 * absf(sin(k * 9.0)) * busy + 1.0 * roar, 0.12 * sin(k * 23.0), 0.12 * sin(k * 31.0) * roar)
+		return
+	var sp: Node3D = p["spine"]
+	var brute: bool = p["kind"] == "brute"
+	for lr: String in ["L", "R"]:                 # feet planted
+		var s := -1.0 if lr == "L" else 1.0
+		(p["leg" + lr] as Node3D).rotation = Vector3(0.14 + 0.1 * s, 0, s * (0.16 if brute else 0.07))
+		(p["shin" + lr] as Node3D).rotation = Vector3(-0.3, 0, 0)
+	hips.position = Vector3(0, p["hip_y"] - 0.03, 0)
+	if not lead:
+		sp.rotation = Vector3(-0.85 + 0.06 * sin(k * 7.0), 0.1 * sin(k * 3.5), 0)
+		for lr: String in ["L", "R"]:
+			var s := -1.0 if lr == "L" else 1.0
+			var sw := maxf(0.0, sin(k * 7.5 + (0.0 if lr == "L" else PI)))
+			(p["arm" + lr] as Node3D).rotation = Vector3(0.35 + 0.95 * sw, 0, s * 0.18)
+			(p["fore" + lr] as Node3D).rotation = Vector3(0.3 - 0.5 * sw, 0, 0)
+		head.rotation = Vector3(0.3, 0.2 * sin(k * 2.3), 0.1 * sin(k * 13.0))
+		return
+	var after := smoothstep(3.5, 4.2, k) * (1.0 - roar)         # hunched over what's left
+	if brute:
+		var h := slam(k)
+		var both := smoothstep(2.7, 3.1, k) * (1.0 - smoothstep(3.2, 3.32, k))        # both fists up...
+		var down := smoothstep(3.2, 3.32, k) * (1.0 - smoothstep(3.6, 4.1, k))        # ...and down
+		var grab := smoothstep(0.0, 0.4, k) * (1.0 - smoothstep(2.4, 2.7, k))
+		sp.rotation = Vector3(-0.2 - 0.7 * grab * (1.0 - h) + 0.25 * h + 0.3 * both - 0.75 * down - 0.4 * after + 0.45 * roar, 0, 0)
+		for lr: String in ["L", "R"]:
+			var s := -1.0 if lr == "L" else 1.0
+			var x := lerpf(0.15, lerpf(0.7, 2.95, h), grab) if lr == "R" else 0.2 - 0.35 * h
+			x = lerpf(x, 2.9, both)
+			x = lerpf(x, 0.75, down)
+			x = lerpf(lerpf(x, 0.4, after), -0.2, roar)
+			(p["arm" + lr] as Node3D).rotation = Vector3(x, 0, s * (0.22 + 0.85 * roar))
+			(p["fore" + lr] as Node3D).rotation = Vector3(0.35 - 0.2 * h + 0.3 * roar, 0, 0)
+		head.rotation = Vector3(0.2 + 0.25 * h + 0.55 * roar, 0.06 * sin(k * 27.0) * roar, 0)
+		return
+	var grab := smoothstep(0.0, 0.45, k)
+	var lift := smoothstep(0.55, 1.4, k)
+	var back := smoothstep(2.2, 2.38, k) * (1.0 - smoothstep(2.4, 2.5, k))      # one arm drawn back...
+	var stab := smoothstep(2.4, 2.5, k)                                        # ...and through
+	var rip := smoothstep(3.2, 3.35, k) * (1.0 - after)
+	var held := grab * (1.0 - smoothstep(3.4, 3.9, k))
+	sp.rotation = Vector3(-0.14 - 0.95 * grab * (1.0 - lift) - 0.7 * after + 0.42 * roar + 0.03 * sin(k * 1.3), 0, 0.04 * sin(k * 0.9))
+	for lr: String in ["L", "R"]:
+		var s := -1.0 if lr == "L" else 1.0
+		var x := lerpf(0.1, lerpf(0.6, 1.5, lift), held) + 0.3 * after
+		if lr == "R":
+			x += -1.0 * back + 0.25 * stab * held
+		x = lerpf(x, -0.3, roar)
+		(p["arm" + lr] as Node3D).rotation = Vector3(x, 0, s * (0.12 + 0.95 * rip + 0.85 * roar))
+		(p["fore" + lr] as Node3D).rotation = Vector3(lerpf(0.5, 0.05, lift * held) + 0.1 * roar, 0, 0)
+	# it holds you up and has a look at you, head on one side
+	head.rotation = Vector3(0.15 + 0.8 * roar, 0.12 * sin(k * 1.7) * (1.0 - roar), 0.5 * sin(k * 1.1) * lift * (1.0 - stab) + 0.07 * sin(k * 31.0) * roar)
 
 
 static func _biped(p: Dictionary, mv: float, stride: float, splay: float, speed: float) -> void:

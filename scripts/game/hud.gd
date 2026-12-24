@@ -8,6 +8,7 @@ const Bunker := preload("res://scripts/game/bunker.gd")
 const Cave := preload("res://scripts/game/cave.gd")
 const V := preload("res://scripts/data/vehicles.gd")
 const Story := preload("res://scripts/data/story.gd")
+const Model := preload("res://scripts/game/monster_model.gd")
 
 const SAYINGS := ["Come here!", "Monsters!", "Raiders!", "I need a medikit!", "Shut the door!", "I found supplies", "Going outside", "Coming back in"]
 
@@ -36,6 +37,9 @@ var _heard := 0.0               # letters of the line shown so far
 var _mask := 0.0
 var _sick := 0.0
 var _dead := 0.0
+var _lineup: SubViewport         # what killed you, standing in a row (see _killers_picture)
+var _lineup_key := ""
+var _lineup_models: Array = []
 var _t := 0.0
 var _font: Font
 
@@ -139,7 +143,15 @@ func _process(delta: float) -> void:
 	var v: Dictionary = game.my()
 	_mask = move_toward(_mask, 1.0 if v["on"] and not v["dead"] else 0.0, delta * 3.5)
 	_sick = move_toward(_sick, 1.0 if v.get("sick", false) else 0.0, delta * 0.7)
-	_dead = move_toward(_dead, 1.0 if v["dead"] else 0.0, delta * 2.0)
+	var scene: bool = is_instance_valid(game.me.death)           # it's still killing you: you see it clearly
+	_dead = move_toward(_dead, (0.15 if scene else 1.0) if v["dead"] else 0.0, delta * 2.0)
+	if not v["dead"] and _lineup != null:
+		_lineup.queue_free()
+		_lineup = null
+		_lineup_key = ""
+		_lineup_models.clear()
+	for lm: Node3D in _lineup_models:
+		Model.animate(lm, {"speed": 0.0, "mood": "angry", "attack": 0.0, "stun": false, "melt": 0.0}, delta)
 	var m := post.material as ShaderMaterial
 	var me: Node3D = game.me
 	m.set_shader_parameter("mode", me.seeing())
@@ -185,6 +197,9 @@ func _draw_all() -> void:
 	var s := face.size
 	var v: Dictionary = game.my()
 	var me: Node3D = game.me
+	if v["dead"] and is_instance_valid(me.death):       # it's killing you: nothing on the screen but that
+		_draw_dead(s, v)
+		return
 	_draw_marks(s)
 	_draw_people(s)
 	if v["dead"]:
@@ -1118,13 +1133,109 @@ func _draw_msgs(s: Vector2) -> void:
 
 
 func _draw_dead(s: Vector2, v: Dictionary) -> void:
-	_text(Vector2(s.x * 0.5, s.y * 0.42), "YOU'RE DOWN", 64, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
+	var by: Dictionary = v.get("by", {})
+	var y := s.y * 0.42
+	if is_instance_valid(game.me.death):          # the death scene: wide-screen bars, then what did it
+		var bar := s.y * 0.1
+		face.draw_rect(Rect2(0, 0, s.x, bar), Color.BLACK)
+		face.draw_rect(Rect2(0, s.y - bar, s.x, bar), Color.BLACK)
+		if game.me.death.t < float(GD.DEATH["card"]):
+			return
+		_text(Vector2(s.x * 0.5, s.y * 0.2), "KILLED BY", 24, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(s.x * 0.5, s.y * 0.2 + 62), GD.killers({"kind": by.get("kind", "")}).to_upper(), 64, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	if by.has("kind"):
+		y = _draw_killers(s, by)
+	_text(Vector2(s.x * 0.5, y), "YOU'RE DOWN", 64, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
 	var alone: bool = game.vit.size() == 1
 	var wait_s: float = GD.CRAWL - float(v.get("down", 0.0))
 	var t := "Shout for a friend with a medikit. You can crawl back to the bunker in %d s." % ceili(wait_s) if wait_s > 0.0 else "Press E to crawl back to the bunker (your pack stays here). Or wait for a friend with a medikit."
 	if alone:
 		t = "Press E to use your medikit" if v["pack"]["medikit"] > 0 else "No medikit..."
-	_text(Vector2(s.x * 0.5, s.y * 0.42 + 46), t, 26, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(s.x * 0.5, y + 46), t, 26, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## What killed you: the one that did it and the ones that helped, standing in a row, their names, and what to do
+## about them next time. Returns where the rest of the screen goes.
+func _draw_killers(s: Vector2, by: Dictionary) -> float:
+	var kind := str(by["kind"])
+	var y := s.y * 0.12
+	var pic := _killers_picture(by)
+	if pic != null:
+		var h := s.y * 0.34
+		y = s.y * 0.07
+		face.draw_texture_rect(pic, Rect2(s.x * 0.5 - h * 1.2, y, h * 2.4, h), false)
+		y += h
+	else:
+		y = s.y * 0.3
+	_text(Vector2(s.x * 0.5, y + 30), "KILLED BY", 22, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(s.x * 0.5, y + 80), GD.killers({"kind": kind}).to_upper(), 52, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
+	y += 80
+	var all := GD.killers(by)
+	if all.contains(" and "):
+		y += 34
+		_text(Vector2(s.x * 0.5, y), all.substr(all.find(" and ") + 1), 26, Ui.AMBER, HORIZONTAL_ALIGNMENT_CENTER)
+	y += 32
+	_text(Vector2(s.x * 0.5, y), GD.KILLED.get(kind, ""), 20, Ui.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	return y + 86.0
+
+
+## The picture for that: the real models in a little world of their own (so no fog, and nothing behind them).
+func _killers_picture(by: Dictionary) -> Texture2D:
+	if not GD.MONSTERS.has(by["kind"]):
+		return null
+	var kinds: Array = [by["kind"]]
+	for k: String in by.get("pack", {}):
+		for i in int(by["pack"][k]):
+			if kinds.size() < 5 and GD.MONSTERS.has(k):
+				kinds.append(k)
+	var key := "%s#%d" % [",".join(kinds), int(by.get("n", 0))]
+	if key != _lineup_key:
+		_lineup_key = key
+		if _lineup != null:
+			_lineup.queue_free()
+		_lineup_models.clear()
+		_lineup = SubViewport.new()
+		_lineup.size = Vector2i(960, 400)
+		_lineup.own_world_3d = true
+		_lineup.transparent_bg = true
+		_lineup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(_lineup)
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		env.background_mode = Environment.BG_CLEAR_COLOR
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.55, 0.5, 0.5)
+		env.ambient_light_energy = 0.5
+		we.environment = env
+		_lineup.add_child(we)
+		var sun := DirectionalLight3D.new()
+		sun.rotation = Vector3(-0.7, 0.6, 0)
+		sun.light_energy = 1.5
+		_lineup.add_child(sun)
+		var rim := OmniLight3D.new()
+		rim.position = Vector3(0, 2.2, -3.0)
+		rim.light_color = Color(1.0, 0.15, 0.1)
+		rim.light_energy = 5.0
+		rim.omni_range = 9.0
+		_lineup.add_child(rim)
+		var tall := 1.0
+		for k: String in kinds:
+			tall = maxf(tall, float(GD.MONSTERS[k]["height"]))
+		var high := maxf(tall * 1.25, ((kinds.size() - 1) * 1.8 + 2.2) / 2.4)      # how much the picture has to show, top to bottom
+		var c := Camera3D.new()
+		c.fov = 32.0
+		c.position = Vector3(0, high * 0.46, high * 0.5 / tan(deg_to_rad(16.0)))
+		c.current = true
+		_lineup.add_child(c)
+		for i in kinds.size():
+			var m := Model.build(kinds[i])
+			_lineup.add_child(m)
+			var side := (1.0 if i % 2 == 1 else -1.0) * ceilf(i / 2.0)      # the one that did it in front, in the middle
+			m.position = Vector3(side * 1.8, 0, -0.9 if i > 0 else 0.0)
+			m.rotation.y = PI - side * 0.12
+			_lineup_models.append(m)
+	return _lineup.get_texture()
 
 
 # ---------------------------------------------------------------- panels
@@ -1374,6 +1485,13 @@ func open_keys() -> void:
 func game_over(nights: int) -> void:
 	var rows: Array = [Ui.label("THE FOG WINS", 58, Ui.RED),
 		Ui.label("You survived %d night%s.  Best: %d" % [nights, "" if nights == 1 else "s", int(Profile.data["best_nights"])], 26)]
+	var fell: PackedStringArray = []                 # who got whom
+	for id: int in game.vit:
+		var by: Dictionary = game.vit[id].get("by", {})
+		if game.vit[id]["dead"] and by.has("kind"):
+			fell.append("%s: killed by %s" % [Net.player_name(id), GD.killers(by)])
+	if not fell.is_empty():
+		rows.append(Ui.label("\n".join(fell), 22, Ui.AMBER, 700))
 	if game.host:
 		if Profile.has_save():
 			rows.append(Ui.button("Try again from this morning", func() -> void:

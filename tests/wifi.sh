@@ -41,7 +41,7 @@ wait
 duo deaf $((B+14)) "" "--no-ask"
 duo late $((B+16)) "" "--join=127.0.0.1" 10
 wait
-pair stall $((B+6)) wifi_host stall_friend 0 0 12 7
+pair stall $((B+6)) wifi_host stall_friend 0 0 9 7
 pair bye $((B+7)) bye_host bye_friend
 wait
 bad=0

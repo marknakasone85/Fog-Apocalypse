@@ -34,6 +34,9 @@ var chase := true               # in a vehicle: the camera behind it, or through
 var _idle := 0.0                # since the mouse last moved
 var _body: Node3D               # you, sitting in it, for the camera behind
 var torn_shown := 0             # how their body is being shown (game._show_bodies)
+var death: Node                 # a monster is killing them right now (death.gd)
+var by_seen := -1               # the last death of theirs this computer has shown (vit.by.n)
+var tear_at := Vector3.INF      # where it let go of them (else they lie where they stand)
 var vision := 0
 var mil_on := false             # army rounds loaded
 var battery := GD.BATTERY
@@ -407,7 +410,10 @@ func _process(delta: float) -> void:
 	rotation.y = yaw
 	var sh := Vector3(sin(Time.get_ticks_msec() * 0.05), cos(Time.get_ticks_msec() * 0.043), 0) * _shake * 0.02
 	cam.rotation = Vector3(pitch + _kick.y + sh.x, _kick.x + sh.y, 0.9 if dead else 0.0)
-	if dead and torn_shown > 0:              # you see what it did to you
+	if dead and is_instance_valid(death):    # it's killing you: death.gd has the camera
+		cam.global_transform = death.view(delta)
+		_gone = 0.0
+	elif dead and torn_shown > 0:            # you see what it did to you
 		_gone += delta
 		var a := _gone * 0.25
 		var r := 2.3
@@ -1195,6 +1201,8 @@ func _show_other(delta: float) -> void:
 		lv = Vector3.ZERO
 	elif torn_shown != 2:
 		model.visible = true
+	if is_instance_valid(death) and death.doll != null:      # (it has them: death.gd shows the body)
+		model.visible = false
 	People.animate(model, {"speed": moving.length() if riding == 0 else 0.0, "move": Vector2(lv.x, -lv.z), "aim_pitch": _aim_pitch, "sprint": moving.length() > GD.WALK + 1.0,
 		"air": _flags & 16 != 0 or riding != 0, "firing": _shot_t > 0.0, "dead": v.get("dead", false), "weapon": {"pistol": "smg", "revolver": "smg", "crossbow": "rifle", "flamer": "lmg", "plasma": "rifle"}.get(GD.GUN_ORDER[_gun], GD.GUN_ORDER[_gun]) if _gun >= 0 and _gun < GD.GUN_ORDER.size() else "rifle"}, delta)
 	model.position.y = -0.35 if _flags & 1 else 0.0

@@ -1,9 +1,9 @@
 extends "res://scripts/game/foe.gd"
 ## A monster. By day it leaves you alone unless you shoot at it or run at it. At night it hunts.
 
-enum { CALM, WARN, HUNT, FLEE, LURED, STUN, MELT }
+enum { CALM, WARN, HUNT, FLEE, LURED, STUN, MELT, FEED }      # (new ones at the END: the number is what's sent)
 const Model := preload("res://scripts/game/monster_model.gd")
-const MOODS := ["calm", "warn", "angry", "scared", "warn", "scared", "scared"]
+const MOODS := ["calm", "warn", "angry", "scared", "warn", "scared", "scared", "angry"]
 
 var d: Dictionary
 var fear := 0.0
@@ -34,6 +34,10 @@ var howl_t := 3.0               # ... and until it may howl again
 var spit_t := 1.5               # a spitter: until it spits again
 var _spit_at := Vector3.ZERO
 var _met := false
+var feed_on: Node3D             # it has killed somebody: who it's standing over
+var feed_t := 0.0               # ... and for how much longer
+var feed_dir := Vector3.BACK    # ... and on which side of them
+var feed_s := 0.0               # how long it's been at it (everybody counts this for themselves)
 
 
 func _init() -> void:
@@ -91,6 +95,7 @@ func think(delta: float) -> void:
 		HUNT: _hunt(delta)
 		FLEE: _flee(delta)
 		LURED: _lured(delta)
+		FEED: _feed(delta)
 		STUN:
 			step(Vector3.ZERO, delta)
 			stun_t -= delta
@@ -354,7 +359,7 @@ func _land_hit() -> void:
 			if kind != "brute" and randf() < 0.5:
 				game.sound("claw", Bunker.DOOR_POS, 0.0, _pitch())
 		elif _hit_what == "spit":
-			game.danger(_spit_at, GD.SPIT["wide"], GD.SPIT["time"], GD.SPIT["dmg"], "acid", "a Spitter", global_position)
+			game.danger(_spit_at, GD.SPIT["wide"], GD.SPIT["time"], GD.SPIT["dmg"], "acid", "a Spitter", global_position, uid)
 			game.tell("spit", [eye_pos(), _spit_at, GD.SPIT["time"]])
 			game.sound("squelch", eye_pos(), 0.0, 1.4)
 		elif _hit_what == "lure":
@@ -366,7 +371,36 @@ func _land_hit() -> void:
 		return
 	var p: Node3D = _hit_what
 	if global_position.distance_to(p.global_position) < float(d["reach"]) + 0.5 + (p.girth() if p.has_method("girth") else 0.0) and (mode == HUNT):
-		game.hurt_person(p, d["hit"], global_position, "a " + str(d["name"]), 2 if kind == "brute" or randf() < 0.4 else 1)
+		game.hurt_person(p, d["hit"], global_position, "a " + str(d["name"]), 2 if kind == "brute" or randf() < 0.4 else 1, uid)
+
+
+## It has just killed somebody, or was right beside the one that did: it stays on the body for a while, which gives
+## their friends a clear shot. False if it's in no state to.
+func feed(who: Node3D, time: float) -> bool:
+	if not mode in [CALM, WARN, HUNT, LURED]:
+		return false
+	mode = FEED
+	feed_on = who
+	feed_t = time
+	swing = 0.0
+	feed_dir = global_position - who.global_position
+	feed_dir.y = 0.0
+	feed_dir = feed_dir.normalized() if feed_dir.length() > 0.1 else Vector3(sin(yaw), 0, cos(yaw))
+	return true
+
+
+func _feed(delta: float) -> void:
+	feed_t -= delta
+	if feed_t <= 0.0 or not is_instance_valid(feed_on) or not game.vit.has(feed_on.id) or not game.vit[feed_on.id]["dead"]:
+		mode = HUNT                          # done with them (or they're up again): who's next?
+		angry_t = maxf(angry_t, 14.0)
+		feed_on = null
+		return
+	var body: Vector3 = feed_on.global_position
+	var to := body + feed_dir * float(GD.FEED_AT[GD.FRAME[kind]]) - global_position
+	to.y = 0.0
+	step(to.normalized() * minf(d["run"], to.length() * 6.0) if to.length() > 0.12 else Vector3.ZERO, delta)
+	face(body - global_position, delta, 10.0)
 
 
 func _flee(delta: float) -> void:
@@ -481,6 +515,13 @@ func show_me(delta: float) -> void:
 			swing = 0.0
 		if mode == MELT:
 			melt = minf(1.0, melt + delta / 1.5)
+	feed_s = feed_s + delta if mode == FEED else 0.0
+	var scene: Node = game.death_of(uid)          # it's the one in somebody's death scene: that keeps the time
+	var kill := -1.0
+	if scene != null and mode != MELT:
+		kill = scene.t
+	elif mode == FEED:
+		kill = feed_s
 	if mode != _seen_mode:
 		_seen_mode = mode
 	model.rotation.y = yaw
@@ -492,7 +533,8 @@ func show_me(delta: float) -> void:
 				game.gore.beast(kind, global_position, yaw, 2 if flags & 32 else 1)
 		else:
 			Model.set_melt(model, melt)
-	Model.animate(model, {"speed": speed_now, "mood": MOODS[mode], "attack": swing, "stun": flags & 8 != 0, "melt": melt, "pose": flags & 2 != 0}, delta)
+	Model.animate(model, {"speed": speed_now, "mood": MOODS[mode], "attack": swing, "stun": flags & 8 != 0, "melt": melt, "pose": flags & 2 != 0,
+		"kill": kill, "lead": scene != null and not scene.tame}, delta)
 	_growl_t -= delta
 	if _growl_t <= 0.0 and mode != MELT and kind != "shade":
 		_growl_t = randf_range(5.0, 18.0) if mode == CALM else randf_range(2.5, 7.0)

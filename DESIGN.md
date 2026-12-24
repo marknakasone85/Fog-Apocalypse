@@ -171,6 +171,14 @@ get this right")
   - As more is rebuilt the roads get patched and painted, the walls lose their grime, the old dead are buried, and
     people walk the main road by day.
   - The big map (M) shows what can be rebuilt (yellow) and what's done (green).
+- **Dying to a monster** (0.9.0, asked 24 December: "if you die from the monsters, it should be like Dead Space
+  style, like death scene where it shows the monster ... completely destroying you ... and then show which one killed
+  you or the group of them"): the one that lands the last blow stays on you for about six seconds and the ones
+  right there join in (so friends get a clear shot, and killing it drops you). One scene for each body: the tall
+  ones lift you and pull you in two, the crawlers pin you and stab, the brute slams you on the ground. The one who
+  died sees the start through their own eyes, then from outside; then "KILLED BY A STALKER and 2 Crawlers" with
+  the monsters in a row and one line of advice. It changes no rule: you're down at the blow and a medikit works at
+  any moment. Gore off: nothing torn, no body in its hands.
 - **Getting there again** (0.8.1, agreed 24 December: a game beaten in 0.7.0 had been thrown away): the main menu has
   "After the fog: rebuild the valley", which starts a new game the morning after day 5 with level 4 and a full
   shelf (`GD.HEAD_START`); and a won game is kept, so Continue goes on after the fog.

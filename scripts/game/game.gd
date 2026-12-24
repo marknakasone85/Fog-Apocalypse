@@ -22,6 +22,7 @@ const Gore := preload("res://scripts/game/gore.gd")
 const Story := preload("res://scripts/data/story.gd")
 const Finale := preload("res://scripts/game/finale.gd")
 const Rebuild := preload("res://scripts/game/rebuild.gd")
+const Death := preload("res://scripts/game/death.gd")
 const Fx := preload("res://scripts/game/fx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
 
@@ -62,6 +63,10 @@ var _raid_hour := -1.0
 var _raid_dir := 1.0
 var _raid_told := false
 var _over_t := 0.0
+var _hit_by := {}               # player -> {foe uid: [kind, when]}: who's been at them lately (for "killed by")
+var _death_n := 0               # every death gets a number (vit.by.n), so each computer shows each one once
+var _scene_t := 0.0             # a monster is still busy with somebody until then: "the fog wins" waits for it
+var deaths := {}                # player -> Death: the scenes playing on this computer
 var _lists_dirty := false
 var _gun_cache := {}
 var _fire_budget := {}          # peer id -> game time their gun is ready again
@@ -201,7 +206,8 @@ func _friend_left(id: int) -> void:
 func _new_vitals() -> Dictionary:
 	return {"hp": GD.HP, "armor": 0.0, "food": 85.0, "water": 85.0, "has": false, "on": false, "dead": false, "xp": 0,
 		"torn": 0, "pack": {"food": 0, "water": 0, "scrap": 0, "medikit": 0, "lure": 0, "turret": 0, "shock": 0, "charge": 0, "fire": 0, "mask": 0, "intel": 0,
-			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0, "fuel": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE, "down": 0.0}
+			"mine": 0, "sensor": 0, "lamp": 0, "flare": 2, "filter": 0, "mil": 0, "fuel": 0}, "glass": 100.0, "filter": GD.FILTER_LIFE, "down": 0.0,
+		"by": {}}               # what killed them last: {n, kind, uid, pack: {kind: how many more}, scene} (see _killers)
 
 
 func _people_changed() -> void:
@@ -467,13 +473,30 @@ func _show_bodies() -> void:
 		if not people_nodes.has(id):
 			continue
 		var p: Player = people_nodes[id]
+		var by: Dictionary = v.get("by", {})
+		if v["dead"] and int(by.get("n", 0)) != p.by_seen:        # a death this computer hasn't shown yet
+			p.by_seen = int(by.get("n", 0))
+			var f: Foe = foes.get(int(by.get("uid", 0)))
+			if by.get("scene", false) and f is Monster and float(v.get("down", 0.0)) < 2.5 and f.global_position.distance_to(p.global_position) < 6.0:
+				if is_instance_valid(deaths.get(id)):
+					deaths[id].finish()
+				var d := Death.new()
+				d.name = "Death%d" % id
+				add_child(d)
+				d.start(self, p, id, f)
+				deaths[id] = d
+				p.death = d
+		if is_instance_valid(p.death) and not p.death.ripped:     # it hasn't pulled them apart yet
+			continue
 		var want: int = int(v.get("torn", 0)) if v["dead"] and Settings.gore else 0
 		if want != p.torn_shown:
 			if p.torn_shown > 0:
 				gore.clear_body("p%d" % id)
 			p.torn_shown = want
 			if want > 0:
-				gore.tear(p.global_position, p.yaw, want, {"id": "assault", "camo": "woodland", "team": Net.players.keys().find(id) % 4}, "p%d" % id, p == me)
+				var lies: Vector3 = p.tear_at if p.tear_at != Vector3.INF else p.global_position
+				p.tear_at = Vector3.INF
+				gore.tear(lies, p.yaw, want, {"id": "assault", "camo": "woodland", "team": Net.players.keys().find(id) % 4}, "p%d" % id, p == me)
 			if p.model:
 				p.model.visible = want != 2
 
@@ -756,7 +779,7 @@ func _vitals(id: int, delta: float) -> void:
 
 
 ## rip: what it does to them if it kills them (1 torn open, 2 ripped apart)
-func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0) -> void:
+func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0, foe := 0) -> void:
 	if who is Foe:
 		(who as Foe).take_hit(dmg * 1.6, 0.0, from, 0, rip)
 		return
@@ -764,6 +787,10 @@ func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0) -
 	if not vit.has(id) or vit[id]["dead"]:
 		return
 	var v: Dictionary = vit[id]
+	if foes.has(foe):
+		if not _hit_by.has(id):
+			_hit_by[id] = {}
+		_hit_by[id][foe] = [(foes[foe] as Foe).kind, _time]
 	if who.riding != 0 and cars.has(who.riding):
 		var c: Car = cars[who.riding]
 		var bullet := by == "a raider"
@@ -791,11 +818,12 @@ func hurt_person(who: Node3D, dmg: float, from: Vector3, by: String, rip := 0) -
 	sound("bite" if rip > 0 else "squelch", who.global_position + Vector3.UP, 0.0, 1.0)
 	if v["hp"] <= 0.0:
 		v["torn"] = rip
-		_die(id, by)
+		_die(id, by, foe)
 
 
-func _die(id: int, why: String) -> void:
+func _die(id: int, why: String, foe := 0) -> void:
 	var v: Dictionary = vit[id]
+	var by := _killers(id, why, foe)
 	v["hp"] = 0.0
 	v["dead"] = true
 	v["down"] = 0.0
@@ -803,8 +831,78 @@ func _die(id: int, why: String) -> void:
 	if c != 0:
 		var seats: Array = st["cars"][c]["seats"]
 		seats[seats.find(id)] = 0
-	tell("msg", ["%s is down! (%s)" % [Net.player_name(id), why], "bad"])
+	elif by.has("kind"):
+		by["scene"] = _feast(id, by)
+	(by["with"] as Array).clear()
+	by.erase("with")
+	v["by"] = by
+	_hit_by.erase(id)
+	tell("msg", ["%s is down! (%s)" % [Net.player_name(id), GD.killers(by) if by.has("kind") else why], "bad"])
 	sound("scream" if int(v["torn"]) > 0 else "hurt", people_nodes[id].global_position + Vector3.UP, 3.0, randf_range(0.85, 1.1))
+
+
+## What killed them: {n: this death's number, kind, uid, pack: {kind: how many more of them had a hand in it}}.
+## "with" is the others themselves (not kept). No kind when it wasn't a living thing (the fog, a fire, a blast).
+func _killers(id: int, why: String, foe: int) -> Dictionary:
+	_death_n += 1
+	var out := {"n": _death_n, "with": []}
+	var kind := ""
+	if foes.has(foe):
+		kind = (foes[foe] as Foe).kind
+	elif why == "the Mother":
+		kind = "mother"
+	elif why == "a raider":
+		kind = "raider"
+	else:
+		for k: String in GD.MONSTERS:
+			if why == "a " + str(GD.MONSTERS[k]["name"]):
+				kind = k
+	if kind == "":
+		return out
+	out["kind"] = kind
+	out["uid"] = foe if foes.has(foe) else 0
+	var at: Vector3 = people_nodes[id].global_position
+	var pack := {}
+	var seen := {foe: true}
+	for uid: int in _hit_by.get(id, {}):                 # the ones that hurt them in the last few seconds
+		var e: Array = _hit_by[id][uid]
+		if not seen.has(uid) and foes.has(uid) and _time - float(e[1]) < float(GD.DEATH["recent"]):
+			seen[uid] = true
+			pack[e[0]] = int(pack.get(e[0], 0)) + 1
+			out["with"].append(foes[uid])
+	for uid: int in foes:                                # and the ones right there, about to
+		var f: Foe = foes[uid]
+		if f is Monster and not seen.has(uid) and f.mode == Monster.HUNT and f.global_position.distance_to(at) < float(GD.DEATH["near"]):
+			seen[uid] = true
+			pack[f.kind] = int(pack.get(f.kind, 0)) + 1
+			out["with"].append(f)
+	out["pack"] = pack
+	return out
+
+
+## The one that killed them stays on the body, and the nearest of the others join in. True if it does (then every
+## computer plays the death scene: death.gd).
+func _feast(id: int, by: Dictionary) -> bool:
+	var body: Node3D = people_nodes[id]
+	var lead: Foe = foes.get(int(by["uid"]))
+	var span: float = GD.DEATH["len"]
+	if not (lead is Monster) or lead.global_position.distance_to(body.global_position) > 5.0 or not (lead as Monster).feed(body, span):
+		return false
+	_scene_t = _time + span + 0.8
+	var near: Array = (by["with"] as Array).filter(func(f: Foe) -> bool: return f is Monster and f.global_position.distance_to(body.global_position) < float(GD.DEATH["near"]))
+	near.sort_custom(func(a: Foe, b: Foe) -> bool: return a.global_position.distance_squared_to(body.global_position) < b.global_position.distance_squared_to(body.global_position))
+	for i in mini(near.size(), int(GD.DEATH["most"])):
+		(near[i] as Monster).feed(body, span)
+	return true
+
+
+## The death scene with this monster in it, if one's playing here.
+func death_of(uid: int) -> Node:
+	for id: int in deaths:
+		var d: Node = deaths[id]
+		if is_instance_valid(d) and d.foe != null and is_instance_valid(d.foe) and d.foe.uid == uid:
+			return d
+	return null
 
 
 func _check_over(delta: float) -> void:
@@ -813,6 +911,8 @@ func _check_over(delta: float) -> void:
 		return
 	# on your own you can use your own medikit
 	if vit.size() == 1 and (vit.values()[0] as Dictionary)["pack"]["medikit"] > 0:
+		return
+	if _time < _scene_t:                 # (it hasn't finished with the last of them yet)
 		return
 	_over_t += delta
 	if _over_t > 4.0:
@@ -1499,7 +1599,7 @@ func _run_cave(delta: float) -> void:
 			_dangers.remove_at(i)
 			for p: Node3D in people():
 				if Vector2(p.global_position.x - d[1].x, p.global_position.z - d[1].z).length() < float(d[2]) + 0.2 and absf(p.global_position.y - d[1].y) < 2.5:
-					hurt_person(p, d[3], d[6], d[5], 2 if d[4] == "slam" else 1)
+					hurt_person(p, d[3], d[6], d[5], 2 if d[4] == "slam" else 1, d[7])
 			sound("squelch" if d[4] in ["spit", "acid"] else "monster_slam", d[1], 0.0, 1.0)
 	for id: int in fires.keys():
 		var f: Dictionary = fires[id]
@@ -1521,8 +1621,8 @@ func _run_cave(delta: float) -> void:
 
 
 ## The Mother is about to hit this spot: everybody sees the red ring.
-func danger(at: Vector3, r: float, time: float, dmg: float, kind: String, by := "the Mother", from := Cave.THRONE) -> void:
-	_dangers.append([time, Vector3(at.x, at.y, at.z), r, dmg, kind, by, from])
+func danger(at: Vector3, r: float, time: float, dmg: float, kind: String, by := "the Mother", from := Cave.THRONE, foe := 0) -> void:
+	_dangers.append([time, Vector3(at.x, at.y, at.z), r, dmg, kind, by, from, foe])
 	tell("danger", [Vector3(at.x, at.y + 0.05, at.z), r, time, kind])
 
 

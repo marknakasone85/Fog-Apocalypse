@@ -37,10 +37,21 @@ func run() -> void:
 	# the new things: a marked spot, a torn body, a fitted gun, the cave and the ending
 	check("they marked a spot", await until(func() -> bool: return game.hud._pings.has(pal), 10.0) >= 0.0)
 	game.st["mods"]["rifle"] = ["silencer"]
-	game.hurt_person(p, 999.0, Vector3.ZERO, "a Brute", 2)
-	check("you see them ripped apart", await until(func() -> bool: return p.torn_shown == 2 and game.gore._bodies.size() == 1, 3.0) >= 0.0)
+	var killer: Monster = game.spawn_foe("stalker", p.global_position + Vector3(0, 0, 1.7))      # a stalker gets them: the death scene
+	killer.mode = Monster.HUNT
+	killer.angry_t = 99.0
+	game.hurt_person(p, 999.0, killer.global_position, "a Stalker", 2, killer.uid)
+	await wait(0.5)
+	var scene: Node = game.deaths.get(pal)
+	check("a stalker kills them: it stays on them and you see it happen", killer.mode == Monster.FEED and is_instance_valid(scene) and not scene.mine and scene.doll != null and p.torn_shown == 0 and not p.model.visible
+		and game.vit[pal]["by"]["kind"] == "stalker", game.vit[pal]["by"])
+	check("  ... with your own camera still your own", game.me.cam.position.length() < 2.0 and not is_instance_valid(game.me.death))
+	check("you see them ripped apart", await until(func() -> bool: return p.torn_shown == 2 and game.gore._bodies.size() == 1, 6.0) >= 0.0)
 	await wait(1.5)
 	game._raise(pal)
+	await wait(0.3)
+	check("  ... helped up: the scene's gone and the stalker has left them", game.deaths.is_empty() and killer.mode != Monster.FEED and killer.feed_on == null, [game.deaths, killer.mode])
+	game.remove_foe(killer)
 	var xp0: int = game.vit[pal]["xp"]
 	for k: String in ["shade", "howler", "spitter"]:          # (the friend must see the newer kinds as what they are)
 		var odd: Node3D = game.spawn_foe(k, Vector3(60 + 4 * GD.MONSTER_ORDER.find(k), 0, -60))

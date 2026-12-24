@@ -1,8 +1,8 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.8.1"
-const NET_VERSION := "fog-10"
+const GAME_VERSION := "0.9.0"
+const NET_VERSION := "fog-11"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
 
@@ -146,6 +146,16 @@ const HOWL_HEARD := 60.0          # monsters this near come running
 const SPIT := {"every": 3.4, "near": 5.0, "far": 24.0, "wide": 1.7, "time": 0.9, "dmg": 15.0}
 const MET := {"shade": ["A PALE ONE.", "It only moves in the dark, and thermal can't see it. Keep your torch on it."],
 	"howler": ["A HOWLER.", "It calls the others. Kill it first."], "spitter": ["A SPITTER.", "It spits acid from far off. Step out of the green ring."]}
+# Killed by a monster: it takes its time over you (death.gd, monster_model._kill), and the ones near join in.
+# len: how long it stays on you; rip: when you come apart; card: when the screen says what killed you;
+# near: how close the others must be to count as having helped; most: how many of them join in.
+const DEATH := {"len": 5.8, "rip": 3.3, "card": 4.5, "near": 6.5, "most": 3, "recent": 10.0}
+const DEATH_CUT := {"stalker": 2.55, "crawler": 1.8, "brute": 0.75}     # until then you see it through your own eyes
+const FEED_AT := {"stalker": 1.0, "crawler": 0.8, "brute": 1.4}        # how far from you it stands (by body: FRAME)
+const KILLED := {"stalker": "Don't let it reach you: back away and keep shooting.", "crawler": "They're quick and they come in numbers. Don't let them get round you.",
+	"brute": "Too strong up close. Run, and use traps, fire or a vehicle.", "shade": "It only moves in the dark. Keep a light on it.",
+	"howler": "It calls the others. Kill it first.", "spitter": "Step out of the green ring when it spits.",
+	"mother": "Keep moving, and keep your distance.", "raider": "They shoot back. Get behind something."}
 const RUN_NOTICE := 15.0          # run at a calm monster from closer than this and it gets angry
 const SHOT_NOTICE := 4.0          # a bullet passing this close makes it angry
 const WARN_TIME := 1.6            # orange eyes before red
@@ -291,6 +301,17 @@ static func projects() -> Array:
 				_projects.append({"id": "open_" + str(q["id"]), "do": "Open the %s again" % q["name"], "name": q["name"], "cost": 8 if (q["pos"] as Vector2).length() > FAR else 6,
 					"place": q["id"], "needs": "radio", "gives": REOPEN[q["id"]][0], "morning": REOPEN[q["id"]][1]})
 	return _projects
+
+
+## "a Stalker and 2 Crawlers": what killed somebody (vit.by), in words.
+static func killers(by: Dictionary) -> String:
+	var k := str(by.get("kind", ""))
+	var out := "the Mother" if k == "mother" else ("a raider" if k == "raider" else "a " + str(MONSTERS.get(k, {"name": "monster"})["name"]))
+	var more: PackedStringArray = []
+	for o: String in by.get("pack", {}):
+		var n := int(by["pack"][o])
+		more.append(("%d %ss" % [n, MONSTERS[o]["name"]]) if n > 1 else "a " + str(MONSTERS[o]["name"]))
+	return out + (" and " + ", ".join(more) if not more.is_empty() else "")
 
 
 static func project(id: String) -> Dictionary:
