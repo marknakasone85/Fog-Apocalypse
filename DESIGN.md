@@ -171,6 +171,9 @@ get this right")
   - As more is rebuilt the roads get patched and painted, the walls lose their grime, the old dead are buried, and
     people walk the main road by day.
   - The big map (M) shows what can be rebuilt (yellow) and what's done (green).
+- **Getting there again** (0.8.1, agreed 24 December: a game beaten in 0.7.0 had been thrown away): the main menu has
+  "After the fog: rebuild the valley", which starts a new game the morning after day 5 with level 4 and a full
+  shelf (`GD.HEAD_START`); and a won game is kept, so Continue goes on after the fog.
 - **A second, quieter ending** when all 25 are done: pictures of the valley, "THE VALLEY LIVES AGAIN", and then
   you can stay.
 - *(filled in)* every project pays 60 experience to everybody; the settlers are for show (nothing hunts them);

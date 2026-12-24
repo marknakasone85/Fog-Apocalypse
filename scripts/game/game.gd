@@ -44,7 +44,8 @@ var st := {"day": 1, "hour": GD.START_HOUR, "door_open": false, "door_hp": GD.DO
 	"intel": 0, "cave": false, "boss": -1.0, "mother": true, "log": false, "won": false, "kills": 0, "raiders": 0, "revives": 0,
 	"mods": {}, "flamer": false, "plasma": false, "drop": Vector3.ZERO, "radio_day": 0, "no_trader": 0,
 	"cars": {}, "seen": {}, "pump": 4, "papers": {}, "met": {},
-	"after": false, "after_day": 0, "built": {}, "rebuilt": false}       # after the fog: the day it lifted, scrap put into each project
+	"after": false, "after_day": 0, "built": {}, "rebuilt": false,       # after the fog: the day it lifted, scrap put into each project
+	"head": false}                  # this game was started after the fog, from the menu (GD.HEAD_START)
 var density := 0.05
 var paused_by_me := false
 var _flares: Array = []         # [where, until (game time)]: light that stops a pale one
@@ -135,6 +136,10 @@ func _ready() -> void:
 			st["cars"][c]["hp"] *= V.stat(st["cars"][c]["kind"], [])["hp"] / 100.0
 		if Net.cfg["load"]:
 			_load_save()
+		elif Net.cfg.get("after", false):        # from the menu, straight to after the fog: as if she'd been killed on day 5
+			var hs: Dictionary = GD.HEAD_START
+			st.merge({"head": true, "won": true, "day": hs["day"], "cave": true, "mother": false, "log": true, "food": hs["food"], "water": hs["water"],
+				"scrap": hs["scrap"], "medikits": hs["medikits"]}, true)
 		_plan_day()
 		if Settings.has_arg("hour"):
 			st["hour"] = float(Settings.arg("hour"))
@@ -143,6 +148,8 @@ func _ready() -> void:
 		_was_night = is_night()
 	_people_changed()
 	if host:
+		if st["won"]:                        # a game that was won (or one started after the fog) goes on from the next morning
+			go_on(not st["head"])
 		for i in int(GD.day_monsters(st["day"]) * share()):
 			_spawn_monster(false)
 		tell("msg", ["DAY %d. Find food and water before dark." % st["day"] if not st["after"] else "DAY %d. No fog. Rebuild the valley." % st["day"], "big"])
@@ -225,6 +232,10 @@ func _people_changed() -> void:
 			_merge_vitals(vit[id], _loaded_packs[_pids[id]])
 		elif host and _loaded_packs.has(Net.player_name(id)):      # (saves from before 0.4.1 went by name)
 			_merge_vitals(vit[id], _loaded_packs[Net.player_name(id)])
+		if host and st["head"]:              # (started after the fog: everybody has a few levels and a mask of their own)
+			vit[id]["xp"] = maxi(int(vit[id]["xp"]), GD.level_xp(GD.HEAD_START["level"]))
+			vit[id]["hp"] = maxf(vit[id]["hp"], max_hp(id))
+			vit[id]["has"] = true
 		if host and not back and people_nodes.size() > 1 and vit[id]["has"] == false:
 			st["masks"] += 1                 # a mask on the hooks for everybody who turns up
 		if host and id != mine:
@@ -1558,14 +1569,14 @@ func win() -> void:
 		vit[id]["dead"] = false
 		vit[id]["torn"] = 0
 		vit[id]["hp"] = max_hp(id)
-	Profile.clear_save()
+	_save()                              # (kept: Continue on the main menu goes on after the fog)
 	_win_stats = {"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}
 	tell("win", [{"nights": st["day"] - 1, "day": st["day"], "kills": st["kills"], "raiders": st["raiders"], "revives": st["revives"]}])
 
 
 # ================================================================= after the fog
 ## The host, on the end screen: the game goes on. It's the next morning, the air is clean, and there's a valley to rebuild.
-func go_on() -> void:
+func go_on(keep := true) -> void:
 	if not host or not st["won"] or st["after"]:
 		return
 	st["won"] = false
@@ -1587,7 +1598,8 @@ func go_on() -> void:
 		vit[id]["water"] = maxf(vit[id]["water"], 60.0)
 	_plan_day()
 	tell("after")
-	_save()
+	if keep:                             # (a game started after the fog is saved at its first morning, like any new game)
+		_save()
 
 
 ## Days since the fog lifted (0 = the first day).
@@ -3022,7 +3034,7 @@ func _load_save() -> void:
 	st["raid"] = 0
 	st["fog"] = 0.0
 	st["door_t"] = 0.0
-	st["won"] = false
+	st["won"] = st["won"] and not st["after"]         # (won, and left at the end screen: it goes on from the next morning)
 	st["boss"] = -1.0
 	for c: int in st["cars"]:
 		(st["cars"][c]["seats"] as Array).fill(0)

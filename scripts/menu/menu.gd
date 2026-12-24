@@ -63,8 +63,26 @@ func _ready() -> void:
 		Net.host_game()
 	if p != "":
 		call("show_" + p)
+	if Settings.has_arg("press"):             # tests: --press="After the fog,Start after" clicks those buttons, one page after another
+		_press(Settings.arg("press").split(","))
 	if Settings.has_arg("shots"):
 		_shot()
+
+
+func _press(texts: PackedStringArray) -> void:
+	for t: String in texts:
+		await get_tree().create_timer(0.5).timeout
+		var hit := false
+		var todo: Array = [ui]
+		while not todo.is_empty() and not hit:
+			var n: Node = todo.pop_back()
+			if n is Button and (n as Button).text.begins_with(t) and (n as Button).is_visible_in_tree():
+				print("PRESSED ", (n as Button).text)
+				hit = true
+				(n as Button).pressed.emit()
+			todo.append_array(n.get_children())
+		if not hit:
+			print("FAILED no button that starts with: ", t)
 
 
 ## Straight into a game, for tests: --solo, --host, --join=ip
@@ -159,8 +177,9 @@ func show_main() -> void:
 		jb.add_theme_color_override("font_color", Ui.ACID)
 		items.append(jb)
 	if not save.is_empty():
-		items.append(Ui.button("Continue (day %d)" % int(save["st"]["day"]), func() -> void: Net.start_offline(_save_cfg(save)), 400))
+		items.append(Ui.button(_continue(save), func() -> void: Net.start_offline(_save_cfg(save)), 400))
 	items.append(Ui.button("New game on your own", func() -> void: show_new(), 400))
+	items.append(Ui.button("After the fog: rebuild the valley", func() -> void: show_after(), 400))
 	items.append(Ui.button("Play together on the Wi-Fi", func() -> void: show_together(), 400))
 	items.append(Ui.button("How to play", func() -> void: show_how(), 400))
 	items.append(Ui.button("Settings", func() -> void: show_settings(), 400))
@@ -168,6 +187,26 @@ func show_main() -> void:
 	if int(Profile.data["best_nights"]) > 0:
 		items.append(Ui.label("Best: %d nights" % int(Profile.data["best_nights"]), 20, Ui.DIM))
 	_show("main", items)
+
+
+## What the Continue button says: a game that was won goes on after the fog.
+func _continue(save: Dictionary) -> String:
+	var s: Dictionary = save["st"]
+	if s.get("won", false) and not s.get("after", false):
+		return "Continue after the fog (day %d)" % (int(s["day"]) + 1)
+	return "Continue (day %d)" % int(s["day"])
+
+
+## Straight to the part after the fog, for anybody who's beaten it before (or just wants to build).
+func show_after() -> void:
+	var hs: Dictionary = GD.HEAD_START
+	var items: Array = [Ui.label("AFTER THE FOG", 26), Ui.label("Skip the fog. She's dead, the sky is clear, and the valley is waiting to be rebuilt.\nYou start at level %d with a full shelf. The last monsters still come at night for a few days." % hs["level"], 19, Ui.DIM, 440),
+		Ui.label("How hard?", 24), _difficulty_row(), _gap(8)]
+	if Profile.has_save():
+		items.append(Ui.label("This replaces your saved game at the first morning.", 18, Ui.AMBER, 440))
+	items.append(Ui.button("Start after the fog", func() -> void: Net.start_offline({"difficulty": Settings.difficulty, "seed": randi() % 100000, "load": false, "after": true}), 400))
+	items.append(Ui.button("Back", show_main, 400))
+	_show("after", items)
 
 
 func _save_cfg(save: Dictionary) -> Dictionary:
@@ -281,8 +320,9 @@ func show_lobby() -> void:
 		items.append(_difficulty_row())
 		var save := Profile.read_save()
 		if not save.is_empty():
-			items.append(Ui.button("Continue (day %d)" % int(save["st"]["day"]), func() -> void: Net.start_game(_save_cfg(save)), 440))
+			items.append(Ui.button(_continue(save), func() -> void: Net.start_game(_save_cfg(save)), 440))
 		items.append(Ui.button("Start a new game", func() -> void: Net.start_game({"difficulty": Settings.difficulty, "seed": randi() % 100000, "load": false}), 440))
+		items.append(Ui.button("Start after the fog (skip to rebuilding)", func() -> void: Net.start_game({"difficulty": Settings.difficulty, "seed": randi() % 100000, "load": false, "after": true}), 440))
 	else:
 		items.append(Ui.label("Waiting for the host to start...", 22, Ui.AMBER))
 	items.append(Ui.button("Leave", func() -> void:

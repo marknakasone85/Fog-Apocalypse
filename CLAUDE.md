@@ -35,7 +35,8 @@ off), plain words on the screen, and the screen always says what to do now (`hud
   plus an "open_<place>" for every place in `GD.REOPEN`); `game.green()` and `mended()` drive `world.set_life()`
   (grass, leaves, road paint, `grime`); `game.built(id)`,
   `cant_build(id)`, `_build()` (act "build"), `share()` (how many of the usual monsters are left: use it wherever
-  monsters are counted). `rebuild.gd` shows it all on every computer from `st.built` (signs, buildings, lamps,
+  monsters are counted). A game can also start there: the menu's "After the fog" button sends `cfg.after` (`st.head`, `GD.HEAD_START`), and a won game is saved with
+  `st.won` and goes on when it's opened (`go_on()` in `_ready`). `rebuild.gd` shows it all on every computer from `st.built` (signs, buildings, lamps,
   settlers: for show only). Anything solid built by the bunker goes to `world.add_to_paths(kit)`: the host bakes the
   middle path square again. `world.cycle` = days and nights under the clear sky. A rule that mentions the fog, masks
   or intel needs an `st.after` branch (`hud._after()` is the whole advice list for it).
@@ -128,7 +129,7 @@ things for seconds on bad Wi-Fi):
   --probe --exit-after=S`. Always use `--profile=test_x` so the real save and settings aren't touched.
 - `tests/shots.sh <folder> "" shots2` (gore, cave, ending) `shots3` (gear, trader), `shots4` (vehicles, places, map),
   `shots5` (dead monsters, plasma) and `shots6` (after the fog). `tests/run.sh after` also opens the game it saved
-  (`afterload`); `--test=soak --after` is three fast days after the fog with everything built. `POS=3200,2200 tests/shots.sh ...` opens the window off the screen.
+  (`afterload`); `skip` and `won`/`wonload` start from the main menu's own buttons (`--press="Text,Text"`); `--test=soak --after` is three fast days after the fog with everything built. `POS=3200,2200 tests/shots.sh ...` opens the window off the screen.
 - Other games may be running on this computer: keep window tests short, and never stop what you didn't start.
 
 ## Releases

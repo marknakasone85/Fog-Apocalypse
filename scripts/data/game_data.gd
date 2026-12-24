@@ -1,7 +1,7 @@
 extends RefCounted
 ## Every number in Fog Apocalypse: guns, monsters, traps, places, difficulty. Change the game's balance here.
 
-const GAME_VERSION := "0.8.0"
+const GAME_VERSION := "0.8.1"
 const NET_VERSION := "fog-10"
 const MAX_PLAYERS := 4
 const TEAM_COLORS := [Color(0.25, 0.5, 0.95), Color(0.95, 0.55, 0.15), Color(0.35, 0.8, 0.35), Color(0.8, 0.35, 0.85)]
@@ -274,6 +274,7 @@ const REOPEN := {
 }
 const YARD := Rect2(-13.0, -11.0, 26.0, 25.5)       # the wall goes round this (x, z); the gate is in the middle of the front
 const GATE_W := 6.0
+const HEAD_START := {"day": 5, "level": 4, "food": 8, "water": 8, "scrap": 12, "medikits": 3}      # a game started after the fog, from the menu
 const AFTER_NIGHTS := 4           # how many nights the last monsters keep coming once the fog has gone
 ## Ground that's kept free of trees for what gets built later: [x, z, width, depth].
 const KEEP_CLEAR := [Rect2(6.6, -4.0, 5.8, 9.5), Rect2(-11.4, -1.6, 3.8, 5.2), Rect2(-14.2, -12.2, 2.4, 28.0), Rect2(11.8, -12.2, 2.4, 28.0),

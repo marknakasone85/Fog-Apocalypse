@@ -534,7 +534,8 @@ func _set_roster(r: Dictionary) -> void:
 static func _clean_cfg(c: Dictionary) -> Dictionary:
 	var d := str(c.get("difficulty", "normal"))
 	# "run": a new number for every game started, so a message meant for the last one isn't taken for this one
-	return {"difficulty": d if GD.DIFFICULTY.has(d) else "normal", "seed": int(c.get("seed", 1)), "load": c.get("load", false) == true, "run": int(c.get("run", 0))}
+	return {"difficulty": d if GD.DIFFICULTY.has(d) else "normal", "seed": int(c.get("seed", 1)), "load": c.get("load", false) == true, "run": int(c.get("run", 0)),
+		"after": c.get("after", false) == true}          # (after: a new game that starts after the fog, from the menu)
 
 
 ## On your own (no Wi-Fi).
