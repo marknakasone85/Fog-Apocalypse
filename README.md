@@ -1,5 +1,9 @@
 # Fog Apocalypse
 
+[![Watch the trailer](screenshots/trailer.jpg)](https://youtu.be/AA-SP_2nUPI)
+
+**[Watch the trailer](https://youtu.be/AA-SP_2nUPI)** (1 minute)
+
 ![The Mother, in her cave](screenshots/mother.jpg)
 
 The world is covered in nuclear fallout fog. You've got a bunker with **two windows and one door**, and things live
