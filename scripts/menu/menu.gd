@@ -6,6 +6,7 @@ const Ui := preload("res://scripts/game/ui.gd")
 const World := preload("res://scripts/game/world.gd")
 const Monster := preload("res://scripts/game/monster_model.gd")
 const People := preload("res://scripts/game/people.gd")
+const Licences := preload("res://scripts/menu/licences.gd")
 
 var world: World
 var cam: Camera3D
@@ -372,7 +373,24 @@ func _refresh() -> void:
 
 
 func show_settings() -> void:
-	_show("settings", [Ui.settings_rows(), Ui.button("Back", show_main, 200)], 560)
+	_show("settings", [Ui.settings_rows(), Ui.row([Ui.button("Back", show_main, 200), Ui.button("Credits and licences", show_licences, 300)])], 560)
+
+
+## Who made what (0.9.1). Godot's licence, and those of the parts inside it, ask every game to carry their text.
+func show_licences() -> void:
+	var t := RichTextLabel.new()
+	t.threaded = true
+	t.selection_enabled = true
+	t.custom_minimum_size = Vector2(940, 430)
+	t.add_theme_font_size_override("normal_font_size", 15)
+	t.text = Licences.ours() + "\n\n" + Licences.godot()
+	var pc := PanelContainer.new()
+	pc.add_child(t)
+	_show("licences", [Ui.label("Credits and licences", 26, Ui.ACID), pc, Ui.button("Back to Settings", show_settings, 260)], 980)
+	if Settings.arg("test") == "credits":          # (tests/run.sh credits pressed its way here)
+		var ok: bool = t.text.contains("FOG APOCALYPSE") and t.text.contains("MIT License") and t.text.contains("Godot Engine contributors") and t.text.contains("FreeType") and t.text.length() > 20000
+		print("%s the page has our licence, Godot's and its parts' (%d letters)" % ["ok    " if ok else "FAILED", t.text.length()])
+		print("RESULT credits: %d ok, %d FAILED" % [int(ok), int(not ok)])
 
 
 func show_how() -> void:

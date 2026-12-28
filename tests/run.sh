@@ -4,7 +4,7 @@
 #   tests/run.sh night traps     just these
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/fog-tests"; mkdir -p "$OUT"
-names=("$@"); (( $# )) || names=(paths explore vehicles bunker monsters night traps loot raiders cave gore gear trader hard death after skip won flow sounds)
+names=("$@"); (( $# )) || names=(paths explore vehicles bunker monsters night traps loot raiders cave gore gear trader hard death after skip won credits flow sounds)
 for t in $names; do
   quiet=--no-foes; [[ $t == night ]] && quiet=--foes      # (the night test needs them to turn up by themselves)
   level=normal; [[ $t == hard ]] && level=hard
@@ -18,6 +18,10 @@ for t in $names; do
     godot --headless --fixed-fps 60 --path . -- "--press=After the fog,Start after the fog" --no-foes --test=skip --profile=test_skip --mute --exit-after=200 > "$OUT/skip.log" 2>&1 &
     rm -f "$HOME/Library/Application Support/Godot/app_userdata/Fog Apocalypse/bunker_test_lobbyskip.save"      # (and by a host, from the lobby)
     godot --headless --fixed-fps 60 --path . -- --page=lobby --port=25962 "--press=Start after the fog" --no-foes --test=lobbyskip --profile=test_lobbyskip --mute --exit-after=200 > "$OUT/lobbyskip.log" 2>&1 &
+    continue
+  fi
+  if [[ $t == credits ]]; then                    # (Settings > Credits and licences, by its own buttons)
+    godot --headless --fixed-fps 60 --path . -- "--press=Settings,Credits and licences" --test=credits --profile=test_credits --mute --exit-after=8 > "$OUT/credits.log" 2>&1 &
     continue
   fi
   if [[ $t == won ]]; then                        # (win, then the menu's Continue button: wonload)

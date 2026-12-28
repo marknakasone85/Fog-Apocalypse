@@ -25,6 +25,9 @@ off), plain words on the screen, and the screen always says what to do now (`hud
   `game.danger(..., "acid")` + `_ev "spit"`. A new kind needs: `GD.MONSTERS`, `FRAME`, `XP`, `Foe.KINDS` (add at
   the END: the index goes over the network), `monster._pitch`, `gore.beast` size, and a line in `GD.MET`.
 - Tests that jump the clock backwards (23:00 to 12:00) get a morning: wait a moment before putting monsters down.
+- `scripts/menu/licences.gd` (0.9.1): our licence and Godot's, straight from the engine, for Settings > Credits and licences
+  (`menu.show_licences`) and for GODOT_COPYRIGHT.txt in the Windows and Linux zips (`scripts/dev/write_licences.gd`, `tools/build_all.sh`).
+  Godot's licence asks for this: don't take it out. `tests/run.sh credits` presses its way there.
 - `hud.gd`, `ui.gd`, `scripts/menu/menu.gd`; `shaders/screen.gdshader` = night vision, thermal, mask, hurt.
 - `gore.gd`: blood, torn bodies, guts (cosmetic, every computer makes its own; driven by `vit.torn` and foe flags 16 / 32).
   Monsters too: `Monster.end` 16 = drops, 32 = torn apart (`gore.beast`), 0 = melts (plasma, or gore switched off).
